@@ -3,7 +3,8 @@
 Note per Claude, iniziate il 07/12/2026. Rispondi in italiano. Commit in italiano, brevi, senza prefissi.
 
 ## Cos'e'
-Port per ricompilazione statica di Zool (versione A500/ECS, 2 floppy) con la stessa catena delle altre
+Port per ricompilazione statica di **Zool AGA** (A1200, 2 floppy: lo dicono la lista copper del gioco, con
+BPLCON3/banchi/PF2OF/7 piani, e l'assenza di un percorso ECS) con la stessa catena delle altre
 recomp Amiga dell'utente (RetroPortingToolkit / R.A.I.D.: m68k-recomp-core, recomp-ui ramo `amiga`,
 toolchain `%LOCALAPPDATA%\retcomm\toolchains\cmake-clang-v1\latest\bin`).
 **Obiettivo: 16:9 reale** (si vede piu' livello ai lati, con nemici veri), oltre al 4:3 originale.
@@ -45,20 +46,34 @@ Prove senza finestra (da `build/cmake`, i dischi in `../dischi` o `ZOOL_DISCHI`)
 (area 1.1). `AMIGA_CPU=0` (A500) si ferma nell'avvio: da capire.
 Disassembler: `%USERPROFILE%\Downloads\VERSIONI CHAOS\ChaosV2.5d\Recomp\build\dis68k.exe <img> <base> <da> <a> 68000`.
 
-## Stato (07/12/2026, sera)
-**Primo avvio riuscito**: intro, titolo, "Prepare yourself" (carica dal disco 2, cambio disco automatico),
-"Area 1.1 Get ready" e il livello che gira (HUD, timer, punteggio). 242 funzioni ricompilate + quelle
-scoperte. Nessun commit ancora.
-Problemi aperti, in ordine:
-1. Video in gioco: PF2 (sfondo, modulo -4, scroll) mescolato male col primo piano; i cambi di BPLCON0 a
-   meta' riga (`WAIT $70D7` nella lista $A164`) e i colori/registri scritti dal copper a meta' riga;
-   priorita' sprite/playfield (BPLCON2); sprite attaccati; sprite riposizionati dal copper (i puntini
-   dell'intro).
-2. Audio non verificato (Paula c'e'; il player e' chiamato dal VBlank, ``).
-3. `AMIGA_CPU=0` si blocca all'avvio.
-4. Altro codice automodificante noto: `` (jmp al vecchio vettore, solo col player a VBlank),
-   `` (catena dei timer CIA), `` (bit di selezione del drive, innocuo).
+## Stato (08/12/2026)
+Primo avvio fatto (commit 032d20a): intro, titolo, cambio disco, area 1.1 giocabile.
+Poi il video (non ancora committato):
+- **I dischi sono Zool AGA**: il runner ora e' AGA (`g_amiga_aga`, `AMIGA_ECS=1` per tornare a ECS):
+  tavolozza di 256 colori a 24 bit (banchi e LOCT di BPLCON3), fino a 8 piani, dual playfield con PF2OF,
+  colori degli sprite da BPLCON4, VPOSR/DENISEID di Alice/Lisa.
+- Sprite letti riga per riga dentro il copper (puntatori e colori cambiati a meta' schermo), sprite
+  attaccati, priorita' BPLCON2.
+- Copper: un WAIT con HP >= `$D4` vale dalla riga dopo (`WAIT $FFD7` prima delle righe oltre la 255,
+  `WAIT $3AD7`); i puntatori dei bitplane sono a parole.
+- Altro codice automodificante (vedi analisi.md): `$B82A` larghezza dei blit degli oggetti (era il
+  disturbo a strisce), `$BC64` BLTSIZE, `$6CF6` divisore.  Il runner ha `amiga_hw_sostituisci_scrittura`.
+- Diagnostica nuova: `AMIGA_SOLO_PF=1|2`, `AMIGA_LOG_COPPER=quadro`, `AMIGA_CONTA_REG=quadro`,
+  `ZOOL_SMC=quadro` (scritture sul codice tradotto; serve `istruzioni.bin` accanto all'exe, si rifa' dai
+  commenti `/* $xxxxxx */` del C generato).
+- Gli IPF "Zool_AGA_Disk" aggiunti dall'utente l'08/12 hanno le stesse tracce, bit per bit, dei
+  "Zool_Disk": sono tutti Zool AGA (accettati tutti e quattro da tools/zool_disco.py).
+- **La larghezza della mappa e' scritta dentro 10 istruzioni** (codice automodificante, analisi.md):
+  primo piano vuoto e telecamera sbagliata scrollando.  Ora il ricompilatore legge dalla memoria gli
+  immediati dell'elenco `immediato_variabile` (amigarecomp/recompiler/src/salti_calcolati.h).
+- Verifica: `python ../../tools/confronta_interprete.py 5300 "<ingressi>"` (da build/cmake): nativo
+  contro Musashi, memoria identica.  `ZOOL_INTERPRETA=1` (tutto interpretato, ~25 quadri/s),
+  `ZOOL_INTERPRETA_IRQ=1` (solo gli interrupt), `AMIGA_DUMP=da:a` (memoria di ogni quadro in dump/).
+Provato dall'utente in finestra l'08/12: funziona, audio compreso.
+Problemi aperti: cambi di registri a meta' riga (oltre al caso di fine riga), HAM8 non fatto,
+`AMIGA_CPU=0` si blocca all'avvio.
 Poi: launcher recomp-ui, lettura degli IPF dentro il programma, mappa del motore e 16:9.
+
 ## Attenzione
 - Bash (Git for Windows) funziona dal 07/12/2026. Prima falliva il fork (`0xC0000142`) perche' Windows ha
   l'ASLR obbligatorio di sistema: gli exe di `C:\Program Files\Git\usr\bin` e `bin` ora ne sono esclusi

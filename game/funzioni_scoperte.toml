@@ -36,4 +36,7 @@ extra = [
   0x0047AC,  # ritorno $004698, quadro 2492
   0x004612,  # ritorno $00432C, quadro 2603
   0x00437E,  # ritorno $00432C, quadro 3555
+  0x0059C8,  # ritorno $040000, quadro 1067
+  0x019C58,  # ritorno $007162, quadro 6431
+  0x019D6C,  # ritorno $007162, quadro 10223
 ]

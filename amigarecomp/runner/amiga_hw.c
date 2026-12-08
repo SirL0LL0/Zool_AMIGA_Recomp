@@ -24,6 +24,9 @@ uint32_t g_amiga_mem_size;
 uint64_t g_amiga_letture_vhpos;     /* diagnostica: letture di VHPOSR */
 
 static uint16_t s_custom[0x100];
+static void scrivi_colore(int n, uint16_t v);
+static void sprite_puntatore(uint32_t reg);
+extern int g_amiga_aga;
 static uint16_t s_dmacon, s_intena, s_intreq;
 static uint32_t s_quadro[AMIGA_LARGHEZZA * AMIGA_ALTEZZA];
 uint32_t *g_amiga_marchi, g_amiga_marchio_ora;
@@ -178,9 +181,23 @@ static void blit_linea(uint16_t size) {
     s_custom[0x40 / 2] = (uint16_t)((con0 & 0x0FFF) | sh << 12);
 }
 
+/* AMIGA_CONTA_REG=quadro: le scritture a ogni registro custom in quel quadro (CPU e copper),
+ * stampate all'inizio del quadro dopo */
+static uint32_t s_conta_reg[0x100];
+static long s_conta_quadro = -2;
+
+/* la prossima scrittura del registro off prende il valore v: per il codice automodificante
+ * che scrive l'immediato di un `move.w #imm,$DFFxxx` (game/zool_spec.c) */
+static uint32_t s_sost_off = 0xFFFF;
+static uint16_t s_sost_v;
+void amiga_hw_sostituisci_scrittura(uint32_t off, uint16_t v) { s_sost_off = off & 0x1FE; s_sost_v = v; }
+
 static void scrivi_custom(uint32_t off, uint16_t v) {
     g_dstat.custom_s++;
     off &= 0x1FE;
+    if (off == s_sost_off) { v = s_sost_v; s_sost_off = 0xFFFF; }
+    if (s_conta_quadro == -2) s_conta_quadro = getenv("AMIGA_CONTA_REG") ? atol(getenv("AMIGA_CONTA_REG")) : -1;
+    if ((long)s_quadri == s_conta_quadro) s_conta_reg[off / 2]++;
     if (off == 0x058 && g_amiga_osserva_blit) { s_custom[0x58 / 2] = v; g_amiga_osserva_blit(); }
     if (off == 0x058) {                               /* BLTSIZE: parte e finisce subito */
         static long log_da = -2, log_a;               /* AMIGA_LOG_BLIT=quadro[:fino]: i blit di quei quadri */
@@ -226,6 +243,8 @@ static void scrivi_custom(uint32_t off, uint16_t v) {
     case 0x088: return;                  /* COPJMP1: il copper riparte da COP1LC a ogni quadro */
     }
     s_custom[off / 2] = v;
+    if (off >= 0x180 && off < 0x1C0) scrivi_colore((int)(off - 0x180) / 2, v);
+    else if (off >= 0x120 && off < 0x140) sprite_puntatore(off & ~2u);
 }
 
 static uint16_t joydat(int su, int giu, int sx, int dx) {
@@ -240,7 +259,9 @@ static uint16_t leggi_custom(uint32_t off) {
     uint32_t riga = t / AMIGA_CICLI_RIGA, h = (t % AMIGA_CICLI_RIGA) / 2;
     switch (off) {
     case 0x002: return (uint16_t)(s_dmacon | (s_blit_zero ? 0x2000 : 0));
-    case 0x004: return (uint16_t)(0x8000u | ((riga >> 8) & 1));   /* Agnus PAL (id 0), quadro lungo */
+    /* VPOSR: quadro lungo, id di Agnus PAL (Alice AGA $23, ECS 8372 $20) */
+    case 0x004: return (uint16_t)(0x8000u | (g_amiga_aga ? 0x2300u : 0x2000u) | ((riga >> 8) & 1));
+    case 0x07C: return g_amiga_aga ? 0x00F8 : 0x00FC;            /* DENISEID: Lisa o ECS Denise */
     case 0x006: g_amiga_letture_vhpos++; return (uint16_t)((riga & 0xFF) << 8 | (h & 0xFF));
     case 0x00A: return (uint16_t)((s_my & 0xFF) << 8 | (s_mx & 0xFF));
     case 0x00C: return joydat(s_su, s_giu, s_sx, s_dx);
@@ -321,12 +342,136 @@ static uint32_t rgb(uint16_t c) {
     return 0xFF000000u | (r * 17) << 16 | (g * 17) << 8 | (b * 17);
 }
 
+/* ------------------------------------------------------------ tavolozza
+ * AGA (Lisa): 256 colori a 24 bit.  Il registro COLORnn scrive il colore banco*32 + nn
+ * (banco = BPLCON3 bit 15-13); con LOCT (bit 9) a 0 scrive i 4 bit alti di R, G e B e li
+ * copia nei bassi, con LOCT a 1 solo i bassi.  ECS: 32 colori a 12 bit. */
+static uint32_t s_tavolozza[256];
+int g_amiga_aga = 1;                 /* Zool AGA: Alice e Lisa; AMIGA_ECS=1 per l'A500 */
+
+static void scrivi_colore(int n, uint16_t v) {
+    uint16_t con3 = s_custom[0x106 / 2];
+    int i = g_amiga_aga ? ((con3 >> 13) & 7) * 32 + n : n;
+    uint32_t r = (v >> 8) & 15, g = (v >> 4) & 15, b = v & 15, c = s_tavolozza[i];
+    if (g_amiga_aga && (con3 & 0x0200))
+        c = (c & 0xFFF0F0F0u) | r << 16 | g << 8 | b;
+    else
+        c = 0xFF000000u | (r * 17) << 16 | (g * 17) << 8 | (b * 17);
+    s_tavolozza[i] = c;
+}
+
+static uint32_t mezza_luce(uint32_t c) { return 0xFF000000u | ((c >> 1) & 0x7F7F7F); }
+
+/* ------------------------------------------------------------ sprite
+ * 8 canali da 16 pixel lowres.  Ogni canale legge da SPRxPT due parole di controllo (POS,
+ * CTL), poi DATA/DATB per ogni riga fino a VSTOP, poi le parole di controllo successive
+ * (riuso del canale piu' in basso) finche' POS e CTL sono 0.  Si leggono riga per riga
+ * mentre il copper va avanti, cosi' contano i puntatori e i colori cambiati a meta' schermo.
+ * Un canale dispari con il bit ATTACH (CTL bit 7) si unisce al pari: 15 colori. */
+typedef struct {
+    uint32_t pt;
+    int ha_ctl, fine;
+    int vstart, vstop, hstart, attaccato;
+    int attivo;                     /* questa riga: dati letti */
+    uint16_t a, b;
+} canale_sprite_t;
+static canale_sprite_t s_spr[8];
+
+static void sprite_inizio_quadro(void) {
+    for (int n = 0; n < 8; n++) {
+        memset(&s_spr[n], 0, sizeof s_spr[n]);
+        s_spr[n].pt = ((uint32_t)s_custom[(0x120 + n * 4) / 2] << 16 | s_custom[(0x122 + n * 4) / 2]) & 0xFFFFFEu;
+    }
+}
+
+/* il copper o la CPU hanno scritto SPRxPTH/L: il canale riparte da li' */
+static void sprite_puntatore(uint32_t reg) {
+    int n = (int)(reg - 0x120) / 4;
+    s_spr[n].pt = ((uint32_t)s_custom[(0x120 + n * 4) / 2] << 16 | s_custom[(0x122 + n * 4) / 2]) & 0xFFFFFEu;
+    s_spr[n].ha_ctl = 0;
+    s_spr[n].fine = 0;
+}
+
+static void sprite_riga(int riga) {
+    int dma = (s_dmacon & 0x0220) == 0x0220;
+    for (int n = 0; n < 8; n++) {
+        canale_sprite_t *s = &s_spr[n];
+        s->attivo = 0;
+        if (!dma || s->fine || !s->pt) continue;
+        if (!s->ha_ctl) {
+            uint16_t pos = leggi_mem16(s->pt), ctl = leggi_mem16(s->pt + 2);
+            s->pt += 4;
+            if (pos == 0 && ctl == 0) { s->fine = 1; continue; }
+            s->vstart = (pos >> 8) | ((ctl & 4) << 6);
+            s->vstop = (ctl >> 8) | ((ctl & 2) << 7);
+            s->hstart = ((pos & 0xFF) << 1) | (ctl & 1);
+            s->attaccato = (ctl & 0x80) != 0;
+            s->ha_ctl = 1;
+        }
+        if (riga >= s->vstart && riga < s->vstop) {
+            s->a = leggi_mem16(s->pt);
+            s->b = leggi_mem16(s->pt + 2);
+            s->pt += 4;
+            s->attivo = 1;
+            if (riga + 1 >= s->vstop) s->ha_ctl = 0;      /* dopo l'ultima riga: il controllo seguente */
+        } else if (riga >= s->vstop && s->vstop > s->vstart) {
+            s->ha_ctl = 0;
+        }
+    }
+}
+
+/* strato di ogni pixel della riga: 0 sfondo, 1 PF1, 2 PF2 davanti */
+static uint8_t s_strato[AMIGA_LARGHEZZA];
+static int s_solo_pf;                /* AMIGA_SOLO_PF=1 o 2: si vede un playfield solo */
+
+static void sprite_disegna(uint32_t *out, int h0, int dbl) {
+    uint16_t con2 = s_custom[0x104 / 2], con4 = g_amiga_aga ? s_custom[0x10C / 2] : 0x0011;
+    int pf1p = con2 & 7, pf2p = (con2 >> 3) & 7;
+    int base_pari = ((con4 >> 4) & 15) * 16, base_dispari = (con4 & 15) * 16;
+    for (int coppia = 3; coppia >= 0; coppia--) {
+        canale_sprite_t *p = &s_spr[coppia * 2], *d = &s_spr[coppia * 2 + 1];
+        int unito = d->attaccato && d->attivo && p->attivo;
+        for (int lato = 1; lato >= 0; lato--) {
+            canale_sprite_t *s = lato ? d : p;
+            if (!s->attivo || (unito && lato == 0)) continue;
+            for (int i = 0; i < 16; i++) {
+                int x = s->hstart + i - h0;
+                if (x < 0 || x >= AMIGA_LARGHEZZA) continue;
+                int c, indice;
+                if (unito) {
+                    c = ((p->a >> (15 - i)) & 1) | ((p->b >> (15 - i)) & 1) << 1;
+                    int xd = x + h0 - d->hstart;
+                    if (xd >= 0 && xd < 16)
+                        c |= ((d->a >> (15 - xd)) & 1) << 2 | ((d->b >> (15 - xd)) & 1) << 3;
+                    if (!c) continue;
+                    indice = base_dispari + c;
+                } else {
+                    c = ((s->a >> (15 - i)) & 1) | ((s->b >> (15 - i)) & 1) << 1;
+                    if (!c) continue;
+                    indice = (lato ? base_dispari : base_pari) + coppia * 4 + c;
+                }
+                int strato = s_strato[x];
+                if (strato == 1 && coppia >= (dbl ? pf1p : pf2p)) continue;
+                if (strato == 2 && coppia >= pf2p) continue;
+                out[x] = s_tavolozza[indice & 255];
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------ bitplane e copper */
+
+/* AMIGA_LOG_COPPER=quadro: ogni MOVE del copper di quel quadro con la sua riga */
+static int s_log_copper;
+
 static void disegna(void) {
+    { static long q = -2; if (q == -2) q = getenv("AMIGA_LOG_COPPER") ? atol(getenv("AMIGA_LOG_COPPER")) : -1; s_log_copper = (long)s_quadri == q; }
     uint32_t pc = (uint32_t)s_custom[0x80 / 2] << 16 | s_custom[0x82 / 2];
     /* le righe fuori dalla finestra video restano nere (bordo) */
     for (int i = 0; i < AMIGA_LARGHEZZA * AMIGA_ALTEZZA; i++) s_quadro[i] = 0xFF000000u;
     int attesa = -1, fermo = 0;
-    uint32_t pt[6] = {0};
+    uint32_t pt[8] = {0};
+    sprite_inizio_quadro();
     for (int riga = 0; riga < (int)AMIGA_RIGHE_QUADRO; riga++) {
         while (!fermo) {
             if (attesa >= 0) { if (riga < attesa) break; attesa = -1; }
@@ -334,8 +479,9 @@ static void disegna(void) {
             pc += 4;
             if (!(i1 & 1)) {                                   /* MOVE */
                 uint32_t reg = i1 & 0x1FE;
+                if (s_log_copper) fprintf(stderr, "[cop] q%lu riga %d $%06X %03X=%04X\n", s_quadri, riga, pc - 4, reg, i2);
                 scrivi_custom(reg, i2);
-                if (reg >= 0xE0 && reg < 0xF8) {
+                if (reg >= 0xE0 && reg < 0x100) {
                     int p = (int)(reg - 0xE0) / 4;
                     pt[p] = (uint32_t)s_custom[(0xE0 + p * 4) / 2] << 16 | s_custom[(0xE2 + p * 4) / 2];
                 }
@@ -343,11 +489,17 @@ static void disegna(void) {
                 if (i1 == 0xFFFF && i2 == 0xFFFE) { fermo = 1; break; }
                 int v = i1 >> 8;
                 if (riga > 255 && v < 0x80) v += 256;
+                /* il copper qui va a righe intere: un WAIT a una posizione orizzontale oltre la
+                 * fine della riga (da $D4: la riga finisce a $E2, e il bit 0 di HP non conta) cambia
+                 * i registri dopo i pixel di quella riga: conta dalla riga dopo (Zool: `WAIT $3AD7`,
+                 * `WAIT $FFD7` prima delle righe oltre la 255) */
+                if ((i1 & 0xFE) >= 0xD4) v++;
                 attesa = v;
                 if (riga < attesa) break;
                 attesa = -1;
             }
         }
+        sprite_riga(riga);
         uint16_t diw = s_custom[0x8E / 2], diwstop = s_custom[0x90 / 2];
         int v0 = diw >> 8, v1 = (diwstop >> 8) | ((diwstop & 0x8000) ? 0 : 0x100);
         int h0 = diw & 0xFF, h1 = (diwstop & 0xFF) | 0x100;
@@ -355,12 +507,24 @@ static void disegna(void) {
         if (h1 - h0 >= 64) s_larghezza_visibile = h1 - h0 < AMIGA_LARGHEZZA ? h1 - h0 : AMIGA_LARGHEZZA;
         if (riga < v0 || riga >= v1) continue;
         int y = riga - v0;
-        uint16_t con0 = s_custom[0x100 / 2], con1 = s_custom[0x102 / 2];
+        uint16_t con0 = s_custom[0x100 / 2], con1 = s_custom[0x102 / 2], con2 = s_custom[0x104 / 2];
+        uint16_t con3 = s_custom[0x106 / 2];
         int piani = (con0 >> 12) & 7;
         int hires = (con0 & 0x8000) != 0, ham = (con0 & 0x0800) != 0;
-        int dbl = (con0 & 0x0400) != 0, pf2pri = (s_custom[0x104 / 2] & 0x40) != 0;
-        if (piani > 6) piani = 6;
-        if ((s_dmacon & 0x0300) != 0x0300) piani = 0;
+        int dbl = (con0 & 0x0400) != 0, pf2pri = (con2 & 0x40) != 0;
+        int piani_dma = piani;
+        uint16_t dat_fisso[2] = { s_custom[0x118 / 2], s_custom[0x11A / 2] };
+        if (g_amiga_aga) {
+            if (con0 & 0x0010) piani = piani_dma = 8;          /* BPU3: 8 piani */
+        } else if (piani == 7) {
+            /* BPU = 7 su OCS/ECS: Agnus legge 4 piani, Denise ne mostra 6 e i piani 5 e 6
+             * sono il valore fisso di BPL5DAT/BPL6DAT */
+            piani = 6; piani_dma = 4;
+        }
+        if ((s_dmacon & 0x0300) != 0x0300) piani = piani_dma = 0;
+        int ehb = piani == 6 && !ham && !dbl && !(g_amiga_aga && (con2 & 0x0200));   /* KILLEHB */
+        static const int offset_pf2[8] = { 0, 2, 4, 8, 16, 32, 64, 128 };
+        int pf2_base = g_amiga_aga ? offset_pf2[(con3 >> 10) & 7] : 8;
         int16_t mod1 = (int16_t)s_custom[0x108 / 2], mod2 = (int16_t)s_custom[0x10A / 2];
         /* quanti byte legge il fetch per riga, e da quale colonna */
         int ds = s_custom[0x92 / 2] & 0xFC, de = s_custom[0x94 / 2] & 0xFC;
@@ -374,6 +538,7 @@ static void disegna(void) {
             int largo = h1 - h0 < AMIGA_LARGHEZZA ? h1 - h0 : AMIGA_LARGHEZZA;
             uint16_t tenuto = s_custom[0x180 / 2];
             uint32_t *marchi = &s_marchi_quadro[y * AMIGA_LARGHEZZA];
+            memset(s_strato, 0, sizeof s_strato);
             for (int x = 0; x < largo; x++) {
                 int col = 0;
                 uint32_t marchio = 0;
@@ -381,19 +546,26 @@ static void disegna(void) {
                     int scroll = (p & 1) ? (con1 >> 4) & 15 : con1 & 15;
                     int i = hires ? (x - primo) * 2 - scroll : x - primo - scroll;
                     if (i < 0 || i >= bit_riga) continue;
-                    uint32_t a = pt[p] + (uint32_t)(i >> 3);
+                    if (p >= piani_dma) {                    /* piano senza DMA: BPLxDAT */
+                        col |= ((dat_fisso[p - 4] >> (15 - (i & 15))) & 1) << p;
+                        continue;
+                    }
+                    uint32_t a = (pt[p] & ~1u) + (uint32_t)(i >> 3);   /* i puntatori sono a parole */
                     uint8_t b = a < g_amiga_mem_size ? g_amiga_mem[a] : 0;
                     col |= ((b >> (7 - (i & 7))) & 1) << p;
                     if (g_amiga_marchi && a < g_amiga_mem_size && g_amiga_marchi[a] > marchio) marchio = g_amiga_marchi[a];
                 }
                 marchi[x] = marchio;
                 if (dbl) {
-                    /* dual playfield: PF1 = piani 1, 3, 5 (colori 0-7), PF2 = piani 2, 4, 6
-                     * (colori 8-15); 0 e' trasparente, PF2PRI (BPLCON2 bit 6) mette PF2 davanti */
-                    int c1 = (col & 1) | (col >> 1 & 2) | (col >> 2 & 4);
-                    int c2 = (col >> 1 & 1) | (col >> 2 & 2) | (col >> 3 & 4);
-                    int c = pf2pri ? (c2 ? 8 + c2 : c1) : (c1 ? c1 : c2 ? 8 + c2 : 0);
-                    out[x] = rgb(s_custom[0x180 / 2 + c]);
+                    /* dual playfield: PF1 = piani dispari 1, 3, 5, 7, PF2 = pari 2, 4, 6, 8 (colori da
+                     * pf2_base: 8 su ECS, PF2OF su AGA); 0 e' trasparente, PF2PRI mette PF2 davanti */
+                    int c1 = (col & 1) | (col >> 1 & 2) | (col >> 2 & 4) | (col >> 3 & 8);
+                    int c2 = (col >> 1 & 1) | (col >> 2 & 2) | (col >> 3 & 4) | (col >> 4 & 8);
+                    if (s_solo_pf == 1) c2 = 0; else if (s_solo_pf == 2) c1 = 0;   /* AMIGA_SOLO_PF: diagnostica */
+                    int c;
+                    if (pf2pri) { if (c2) { c = pf2_base + c2; s_strato[x] = 2; } else { c = c1; s_strato[x] = c1 ? 1 : 0; } }
+                    else { if (c1) { c = c1; s_strato[x] = 1; } else if (c2) { c = pf2_base + c2; s_strato[x] = 2; } else c = 0; }
+                    out[x] = s_tavolozza[c & 255];
                 } else if (ham) {
                     switch (col >> 4) {
                     case 0: tenuto = s_custom[0x180 / 2 + (col & 15)]; break;
@@ -402,50 +574,18 @@ static void disegna(void) {
                     default: tenuto = (uint16_t)((tenuto & 0xF0F) | (col & 15) << 4); break;
                     }
                     out[x] = rgb(tenuto);
-                } else if (col >= 32) {            /* Extra Half-Brite */
-                    out[x] = rgb((uint16_t)((s_custom[0x180 / 2 + col - 32] >> 1) & 0x777));
+                    s_strato[x] = col ? 1 : 0;
+                } else if (ehb && col >= 32) {     /* Extra Half-Brite */
+                    out[x] = mezza_luce(s_tavolozza[col - 32]);
+                    s_strato[x] = 1;
                 } else {
-                    out[x] = rgb(s_custom[0x180 / 2 + col]);
+                    out[x] = s_tavolozza[col & 255];
+                    s_strato[x] = col ? 1 : 0;
                 }
             }
+            sprite_disegna(out, h0, dbl);
         }
-        for (int p = 0; p < piani; p++) pt[p] += (uint32_t)(parole * 2 + ((p & 1) ? mod2 : mod1));
-    }
-}
-
-/* Sprite hardware (8 canali, 16 pixel lowres, 3 colori + trasparente).
- * Ogni canale legge da SPRxPT: due parole di controllo (POS, CTL), poi una
- * coppia DATA/DATB per riga fino a VSTOP, poi altre parole di controllo
- * (riuso dello stesso canale piu' in basso) finche' POS e CTL sono 0.
- * Il puntatore del mouse dei giochi e' quasi sempre lo sprite 0. Gli sprite
- * stanno davanti ai bitplane (priorita' di default). Gli sprite "attaccati"
- * (15 colori) non sono ancora gestiti. */
-static void disegna_sprite(void) {
-    uint16_t diw = s_custom[0x8E / 2];
-    int v0 = diw >> 8, h0 = diw & 0xFF;
-    if (!(s_dmacon & 0x0200) || !(s_dmacon & 0x0020)) return;      /* DMAEN + SPREN */
-    for (int n = 7; n >= 0; n--) {                                 /* lo 0 sopra tutti */
-        uint32_t pt = (uint32_t)s_custom[(0x120 + n * 4) / 2] << 16 | s_custom[(0x122 + n * 4) / 2];
-        for (int giro = 0; giro < 16; giro++) {
-            uint16_t pos = leggi_mem16(pt), ctl = leggi_mem16(pt + 2);
-            pt += 4;
-            if (pos == 0 && ctl == 0) break;
-            int vstart = (pos >> 8) | ((ctl & 4) << 6);
-            int vstop  = (ctl >> 8) | ((ctl & 2) << 7);
-            int hstart = ((pos & 0xFF) << 1) | (ctl & 1);
-            int base_col = 17 + (n / 2) * 4;
-            for (int riga = vstart; riga < vstop; riga++, pt += 4) {
-                uint16_t a = leggi_mem16(pt), b = leggi_mem16(pt + 2);
-                int y = riga - v0;
-                if (y < 0 || y >= AMIGA_ALTEZZA) continue;
-                for (int i = 0; i < 16; i++) {
-                    int c = ((a >> (15 - i)) & 1) | (((b >> (15 - i)) & 1) << 1);
-                    int x = hstart + i - h0;
-                    if (c && x >= 0 && x < AMIGA_LARGHEZZA)
-                        s_quadro[y * AMIGA_LARGHEZZA + x] = rgb(s_custom[0x180 / 2 + base_col - 1 + c]);
-                }
-            }
-        }
+        for (int p = 0; p < piani_dma; p++) pt[p] += (uint32_t)(parole * 2 + ((p & 1) ? mod2 : mod1));
     }
 }
 
@@ -455,7 +595,14 @@ int g_amiga_ritmo_pal;
 
 uint16_t amiga_hw_colore(int i) { return s_custom[0x180 / 2 + (i & 31)]; }
 
-void amiga_hw_init(void) { amiga_paula_init(&s_intreq); amiga_cia_init(&s_intreq, amiga_interrupt_presto); }
+void amiga_hw_init(void) {
+    if (getenv("AMIGA_ECS")) g_amiga_aga = 0;
+    if (getenv("AMIGA_SOLO_PF")) s_solo_pf = atoi(getenv("AMIGA_SOLO_PF"));
+    s_custom[0x10C / 2] = 0x0011;                  /* BPLCON4 dopo il reset: sprite dal colore 16 */
+    for (int i = 0; i < 256; i++) s_tavolozza[i] = 0xFF000000u;
+    amiga_paula_init(&s_intreq);
+    amiga_cia_init(&s_intreq, amiga_interrupt_presto);
+}
 
 /* i timer dei CIA fino a adesso; i cicli (della CPU, come g_cycle_accumulator) al prossimo */
 uint64_t amiga_hw_eventi(void) {
@@ -470,8 +617,11 @@ int amiga_hw_audio(int16_t **campioni) { return amiga_paula_prendi(campioni); }
 void amiga_hw_fine_quadro(void) {
     amiga_paula_avanza((uint64_t)(s_quadri + 1) * AMIGA_CICLI_QUADRO);   /* audio del quadro finito */
     s_quadri++;
+    if ((long)s_quadri == s_conta_quadro + 1)
+        for (int r = 0; r < 0x100; r++)
+            if (s_conta_reg[r]) fprintf(stderr, "[registri] q%ld $%03X: %u scritture\n", s_conta_quadro, r * 2, s_conta_reg[r]);
     disegna();
-    disegna_sprite();
+
     {   /* i quadri veri del gioco: quante volte cambia lo schermo mostrato */
         static uint32_t prima;
         uint32_t ora = (uint32_t)s_custom[0xE0 / 2] << 16 | s_custom[0xE2 / 2];

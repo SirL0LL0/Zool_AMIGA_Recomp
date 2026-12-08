@@ -114,11 +114,58 @@ static int lavoro_del_quadro(void) {
     return 1;
 }
 
+/* Altri immediati riscritti dal gioco (trovati con ZOOL_SMC e con la ricerca delle `move` assolute
+ * dentro il codice tradotto).  Quelli degli operandi sorgente `#imm` (divu/mulu/adda/movea/move:
+ * larghezza della mappa, BLTSIZE di $BC62...) li legge dalla memoria il C generato
+ * (amigarecomp/recompiler/src/salti_calcolati.h, immediato_variabile).  Restano qui le istruzioni
+ * a immediato (addi/subi/cmpi), corrette all'istruzione dopo:
+ *  - $B828 `addi.w #3,D0`: larghezza dei blit degli oggetti ($B82A = 2 o 3).
+ *  - $1AB94 `addi.w #$64,D1` e $1ABA2 `subi.w #$C8,D1`: la finestra in cui un oggetto e' vicino
+ *    alla telecamera ($1AB8A); $1206E la allarga per un momento ($FA, $1F4).
+ *  - $1C4D8 `cmpi.l #n,$1A26`: il limite della mappa (scritto da $E8B4), seguito da bpl. */
+#define SR_C 0x01u
+#define SR_V 0x02u
+#define SR_Z 0x04u
+#define SR_N 0x08u
+#define SR_X 0x10u
+
+/* i flag di una sottrazione dst - src (come sub/cmp: con_x = 1 anche X) */
+static void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x) {
+    uint32_t m = bit == 32 ? 0xFFFFFFFFu : (1u << bit) - 1u, s = 1u << (bit - 1);
+    dst &= m; src &= m;
+    uint32_t r = (dst - src) & m;
+    uint16_t sr = g_cpu.SR & (uint16_t)~(SR_N | SR_Z | SR_V | SR_C | (con_x ? SR_X : 0));
+    if (r & s) sr |= SR_N;
+    if (!r) sr |= SR_Z;
+    if (((dst ^ src) & (dst ^ r)) & s) sr |= SR_V;
+    if (src > dst) sr |= SR_C | (con_x ? SR_X : 0);
+    g_cpu.SR = sr;
+}
+
 /* ------------------------------------------------------------ agganci */
 
+static int s_senza_smc = -1;          /* ZOOL_SENZA_SMC=1: senza le correzioni degli immediati (prove) */
+
 static int prima_istruzione(uint32_t pc) {
+    if (s_senza_smc < 0) s_senza_smc = getenv("ZOOL_SENZA_SMC") != NULL;
+    if (s_senza_smc && (pc == 0xB82Cu || pc == 0x1AB98u || pc == 0x1ABA6u || pc == 0x1C4E2u)) return 0;
     switch (pc) {
     case 0x0148ECu: return lavoro_del_quadro();
+    case 0x01AB98u:                          /* dopo addi.w #$64,D1 */
+        g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[1] - 0x64u + m68k_read16(0x1AB96u));
+        return 0;
+    case 0x01ABA6u: {                        /* dopo subi.w #$C8,D1, prima di bmi */
+        uint16_t prima = (uint16_t)(g_cpu.D[1] + 0xC8u), n = m68k_read16(0x1ABA4u);
+        g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(prima - n);
+        flag_sub(prima, n, 16, 1);
+        return 0;
+    }
+    case 0x01C4E2u:                          /* dopo cmpi.l #n,$1A26, prima di bpl */
+        flag_sub(m68k_read32(0x1A26u), m68k_read32(0x1C4DAu), 32, 0);
+        return 0;
+    case 0x00B82Cu:
+        g_cpu.D[0] = (g_cpu.D[0] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[0] - 3u + m68k_read16(0xB82Au));
+        return 0;
     case 0x00521Cu: leggi_traccia(); return 1;
     case 0x0054CAu: scrivi_traccia(); return 1;
     case 0x0088A8u: cerca_disco(); return 0;     /* poi la routine vera */
@@ -167,11 +214,39 @@ static void dopo_il_quadro(uint64_t quadro) {
     uint32_t pc = (uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82);
     fprintf(stderr, "[copper] q%llu COP1LC $%06X DMACON %04X BPLCON0 %04X\n", (unsigned long long)quadro, pc,
             amiga_hw_registro(0x02), amiga_hw_registro(0x100));
-    for (int i = 0; i < 160; i++, pc += 4) {
+    for (int i = 0; i < 1000; i++, pc += 4) {
         uint16_t a = m68k_read16(pc), b = m68k_read16(pc + 2);
         fprintf(stderr, "[copper]   $%06X %04X %04X%s\n", pc, a, b, a & 1 ? (b & 1 ? "  SKIP" : "  WAIT") : "");
         if (a == 0xFFFF && b == 0xFFFE) break;
     }
+}
+
+/* ZOOL_SMC=quadro: da quel quadro, ogni scrittura (della CPU) sul primo word di un'istruzione tradotta, una volta
+ * per indirizzo, con il ritorno dell'ultima chiamata.  Serve istruzioni.bin accanto all'exe
+ * (bitmap degli indirizzi delle istruzioni, dai commenti del C generato). */
+extern int (*g_amiga_osserva_scrittura)(uint32_t a, int blitter);
+extern uint32_t g_amiga_ultimo_ritorno;
+static uint8_t *s_istruzioni, *s_smc_visti;
+static long s_smc_da;
+
+static int osserva_smc(uint32_t a, int blitter) {
+    if (blitter || a >= 0x100000u || (long)g_os_quadri < s_smc_da || !(s_istruzioni[a >> 3] >> (a & 7) & 1)) return 0;
+    if (s_smc_visti[a >> 3] >> (a & 7) & 1) return 0;
+    s_smc_visti[a >> 3] |= (uint8_t)(1u << (a & 7));
+    fprintf(stderr, "[smc] q%llu scrittura su codice $%06X (era %04X) rit $%06X\n", (unsigned long long)g_os_quadri,
+            a, m68k_read16(a & ~1u), g_amiga_ultimo_ritorno);
+    return 0;
+}
+
+static void prepara_smc(void) {
+    if (!getenv("ZOOL_SMC")) return;
+    s_smc_da = atol(getenv("ZOOL_SMC"));
+    FILE *f = fopen("istruzioni.bin", "rb");
+    if (!f) { fprintf(stderr, "[smc] manca istruzioni.bin\n"); return; }
+    s_istruzioni = calloc(1, 0x100000 / 8);
+    s_smc_visti = calloc(1, 0x100000 / 8);
+    if (fread(s_istruzioni, 1, 0x100000 / 8, f) == 0x100000 / 8) g_amiga_osserva_scrittura = osserva_smc;
+    fclose(f);
 }
 
 /* ------------------------------------------------------------ avvio */
@@ -179,9 +254,26 @@ static void dopo_il_quadro(uint64_t quadro) {
 static void avvia_gioco(void) {
     s_trk[1] = leggi_trk(1);
     s_trk[2] = leggi_trk(2);
+    prepara_smc();
     m68k_write32(4, EXECBASE_FINTA);
     g_cpu.A[7] = 0x14EC;
     g_cpu.SR = 0x2700;
+    /* ZOOL_INTERPRETA=1: tutto il gioco con Musashi (stesso hardware): per capire se un errore
+     * e' del C tradotto o del runner */
+    if (getenv("ZOOL_INTERPRETA_IRQ")) {   /* solo i gestori di interrupt con Musashi */
+        extern void (*g_amiga_esegui)(uint32_t pc);
+        extern int g_zool_interprete_puro;
+        g_zool_interprete_puro = 1;
+        g_amiga_esegui = zool_interpreta_fino_al_ritorno;
+    }
+    if (getenv("ZOOL_INTERPRETA")) {
+        extern int g_zool_interprete_puro;
+        extern void (*g_amiga_esegui)(uint32_t pc);
+        g_zool_interprete_puro = 1;
+        g_amiga_esegui = zool_interpreta_fino_al_ritorno;
+        g_cpu.A[7] = 0xFFF00u; m68k_write32(g_cpu.A[7], 0);
+        zool_interpreta_fino_al_ritorno(0x1002u);
+    } else
     call_by_address(0x1002u);
     fprintf(stderr, "[zool] il gioco e' tornato da $1002\n");
 }

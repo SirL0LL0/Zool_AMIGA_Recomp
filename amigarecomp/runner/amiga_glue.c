@@ -332,12 +332,15 @@ void genesis_log_dispatch_miss(uint32_t addr) {
 
 /* ------------------------------------------------------------ eccezioni */
 
+void (*g_amiga_esegui)(uint32_t pc);   /* se c'e', i gestori di eccezione li esegue lui (l'interprete) */
+
 static void eccezione(uint32_t vettore, int livello) {
     m68k_write32(g_cpu.A[7] -= 4, g_cpu.PC);
     m68k_write16(g_cpu.A[7] -= 2, g_cpu.SR);
     g_cpu.SR |= SR_S;
     if (livello > 0) g_cpu.SR = (uint16_t)((g_cpu.SR & ~0x0700u) | ((unsigned)livello << 8));
-    call_by_address(m68k_read32(vettore));
+    if (g_amiga_esegui) g_amiga_esegui(m68k_read32(vettore));   /* prove: tutto con l'interprete */
+    else call_by_address(m68k_read32(vettore));
     s_rte_pending = 0;               /* l'RTE del gestore torna qui */
 }
 
@@ -551,6 +554,14 @@ static void fine_quadro(void) {
     if (!s_quadro_saltato) g_quadri_cpu++;
     s_quadro_saltato = 0;
     if (g_game_spec.on_frame_post) g_game_spec.on_frame_post(s_quadri);
+    {   /* AMIGA_DUMP=da:a: la memoria di ogni quadro in dump/q<n>.bin (confronti fra due esecuzioni) */
+        static long da = -2, fino;
+        if (da == -2) { const char *e = getenv("AMIGA_DUMP"); char *f = NULL; da = e ? strtol(e, &f, 10) : -1; fino = f && *f == ':' ? strtol(f + 1, NULL, 10) : da; }
+        if (da >= 0 && (long)s_quadri >= da && (long)s_quadri <= fino) {
+            char nome[64]; snprintf(nome, sizeof nome, "dump/q%06ld.bin", (long)s_quadri);
+            FILE *m = fopen(nome, "wb"); if (m) { fwrite(g_amiga_mem, 1, g_amiga_mem_size, m); fclose(m); }
+        }
+    }
     amiga_debug_quadro(s_quadri);
     amiga_hw_fine_quadro();
     scarica_audio();

@@ -42,6 +42,25 @@ kind = "game_hook"
 addr = 0x0148EC
 kind = "game_hook"
 
+# immediati riscritti dal gioco in istruzioni addi/subi/cmpi (game/zool_spec.c): larghezza dei
+# blit degli oggetti, finestra di visibilita' degli oggetti, limite della mappa.  Quelli degli
+# operandi sorgente #imm li gestisce il ricompilatore (src/salti_calcolati.h)
+[[widescreen_site]]
+addr = 0x00B82C
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01AB98
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01ABA6
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C4E2
+kind = "game_hook"
+
 [functions]
 # $1002 ingresso, $67B6 inizio vero, $67C4 gestore della privilege violation ($20),
 # $AE62 gestore del livello 3 (copper/VBlank/blitter)

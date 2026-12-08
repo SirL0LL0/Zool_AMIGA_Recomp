@@ -45,6 +45,24 @@ string(REPLACE "${CG_ANCORA_PROBE}"
         return trovati;
     }
     ${CG_ANCORA_PROBE}" CG_TESTO "${CG_TESTO}")
+# Gli immediati variabili (src/salti_calcolati.h, immediato_variabile): l'operando #imm si
+# legge dalla memoria all'indirizzo della parola di estensione
+set(CG_ANCORA_IMM "        case 4: { /* #imm */")
+string(FIND "${CG_TESTO}" "${CG_ANCORA_IMM}" CG_POS_IMM)
+if(CG_POS_IMM EQUAL -1)
+    message(FATAL_ERROR "code_generator.c e' cambiato: rivedere l'aggiunta degli immediati variabili")
+endif()
+string(REPLACE "${CG_ANCORA_IMM}"
+    "${CG_ANCORA_IMM}
+            if (immediato_variabile(instr->addr)) {
+                uint32_t ext_addr = instr->addr + er->bp;
+                if (sz == M68K_SIZE_L) { er_next(er); er_next(er);
+                    snprintf(out_expr, 256, \"m68k_read32(0x%08Xu)\", ext_addr); }
+                else { er_next(er);
+                    snprintf(out_expr, 256, sz == M68K_SIZE_B ? \"(uint8_t)m68k_read16(0x%08Xu)\"
+                             : \"m68k_read16(0x%08Xu)\", ext_addr); }
+                break;
+            }" CG_TESTO "${CG_TESTO}")
 set(CG_COPIA "${CMAKE_CURRENT_BINARY_DIR}/code_generator_f1gp.c")
 file(WRITE "${CG_COPIA}.nuovo" "#include \"salti_calcolati.h\"\n${CG_TESTO}")
 configure_file("${CG_COPIA}.nuovo" "${CG_COPIA}" COPYONLY)

@@ -1,6 +1,12 @@
-# Zool (Amiga, Gremlin 1992) — analisi
+# Zool AGA (Amiga 1200, Gremlin 1993) — analisi
 
 Prima analisi del 07/12/2026, dai due IPF originali in `Dischi_Originali/`.
+
+**Sono i dischi di Zool AGA.** La lista copper del gioco (`$C334`, scelta senza controlli a `$7218`) usa
+BPLCON0 `$7401` (7 piani, dual playfield), BPLCON3 con i banchi di colore e PF2OF = 5 (colori di PF2 dal
+32), BPL7PT, FMODE = 0: su ECS il trucco dei 7 piani darebbe solo 4 piani in DMA e il primo piano
+perderebbe i colori 4-7 (nessuno scrive BPL5DAT/BPL6DAT).  La lista `$A160` (6 piani, `$6400`) e' di
+un'altra schermata.  Il gioco e' codice 68000.
 
 ## Dischi
 
@@ -8,6 +14,11 @@ Prima analisi del 07/12/2026, dai due IPF originali in `Dischi_Originali/`.
 |---|---|---|
 | `Zool_Disk1.ipf` | `8906A485` | cilindro 0 AmigaDOS (bootblock), tracce 2-158 formato Zool |
 | `Zool_Disk2.ipf` | `2163A949` | tracce 0-158 formato Zool |
+| `Zool_AGA_Disk1.ipf` | `4F08C516` | stesse tracce del disco 1, bit per bit (dump SPS release 83) |
+| `Zool_AGA_Disk2.ipf` | `62341012` | stesse tracce del disco 2, bit per bit |
+
+I due "Zool_Disk" (SPS release 81) e i due "Zool_AGA_Disk" (release 83) sono lo stesso gioco: tutte le
+160 tracce e il cilindro 0 coincidono, cambiano solo i metadati dell'IPF.  Il gioco e' Zool AGA.
 
 `python tools/zool_disco.py Dischi_Originali build/dischi` scrive `zool1.trk`, `zool2.trk` (160 tracce
 da `$1800` byte, traccia *t* all'offset `t*$1800`) e `zool1.cil0` (i 22 settori AmigaDOS del cilindro 0).
@@ -68,6 +79,7 @@ Nel port gli agganci stanno su `$521C` (lettura della traccia (A4) in `($3820,A4
 del buffer): cosi' passa tutto. `$88A8` cambia il disco da solo.
 
 ## Protezione e codice automodificante
+(trovato con `ZOOL_SMC`: scritture su byte di istruzioni tradotte)
 - **Protezione col manuale** (`$6980`-`$6C2E`, "please enter the code for window NN"): tolta in
   `prepara_immagine.py` con `jmp $6C30` a `$6980` (il percorso del codice giusto). Col codice sbagliato 3
   volte il gioco cancellava la memoria (`clr.l (a0)+` da `$6C44`).
@@ -75,6 +87,21 @@ del buffer): cosi' passa tutto. `$88A8` cambia il disco da solo.
   lavoro del quadro della schermata attuale: `$148EC` (un `rts` condiviso, anche bersaglio di molti
   `beq $148EC`), `$7874`, `$7E56`, `$81CC`, `$B526`, `$DB64` (conto alla rovescia di "prepare yourself",
   `$DB62`), `$F75E` (il gioco). Aggancio all'ingresso di `$148EC` che devia solo se il ritorno e' `$AED8`.
+- `$B828 addi.w #3,D0`: l'immediato (`$B82A`, 2 o 3) e' la larghezza dei blit degli oggetti (BLTSIZE in
+  `$B9EE`, modulo D 170 o 172); con 3 fisso gli oggetti stretti si deformavano in diagonale.
+- **La larghezza della mappa** (`$E92A`-`$E96C`, a ogni livello) e' scritta dentro le istruzioni:
+  `$6CF4`/`$1ABF2 divu.w #W`, `$1B044`/`$1B082 mulu.w #W/2`, `$1CC72 mulu.w #W`, `$F9C8 adda.l #W/2*12`,
+  `$1C67E adda.l #W*21`; in piu' `$1C4D8 cmpi.l #limite,$1A26` (`$E8B4`), `$5B2C adda.w` (`$CF9E`),
+  `$1B5E8 movea.l #tabella` (`$1C298`), `$BC62 move.w #imm,BLTSIZE` (`$BBB0`).  Con le costanti dell'immagine
+  (W = `$60`) la telecamera e la mappa erano sbagliate: primo piano vuoto, Zool che cadeva nel nulla.
+- `$1AB94 addi.w #$64,D1` e `$1ABA2 subi.w #$C8,D1`: la finestra in cui un oggetto e' "vicino" alla telecamera
+  (`$1AB8A`); `$1206E` la allarga per un momento a `$FA`/`$1F4`.  **Da toccare per il 16:9.**
+- Come si gestiscono: gli operandi sorgente `#imm` li legge dalla memoria il C generato (elenco in
+  `amigarecomp/recompiler/src/salti_calcolati.h`, aggiunta al generatore in `amigarecomp/recompiler/CMakeLists.txt`);
+  le istruzioni a immediato (addi/subi/cmpi) le corregge un aggancio all'istruzione dopo (game/zool_spec.c).
+- Verifica: `tools/confronta_interprete.py <quadri> <ingressi>` esegue lo stesso input in nativo e con Musashi
+  (`ZOOL_INTERPRETA=1`, stesso hardware) e confronta la memoria.  Il 08/12: 0 byte diversi su 5300 quadri
+  (intro, titolo, livello 1.1 con salti e una vita persa).
 - `$6AF8` scrive un `nop` sopra l'ILLEGAL di `$6C2A` (protezione, ora saltata); `$88A8` riscrive i numeri di
   bit dei `bset/bclr` di selezione del drive (innocuo); il player musicale (`$3B4A`) riscrive `jmp $0` a
   `$3D92` (catena del vecchio livello 3, solo in modo VBlank, non usato) e `jmp` a `$3E7E` (catena dei CIA).
@@ -104,6 +131,17 @@ In gioco (`$A164`):
 - `WAIT $70D7`: cambi di BPLCON0 a meta' schermo.
 - Sprite: `SPR0PTH` scritto a `$AE88` e `$C102`.
 
+## Video in gioco (AGA, lista `$C334`)
+- HUD righe `$2C`-`$3B`: 4 piani interlacciati (`$2342E`...), poi riga vuota, da `$3C` BPLCON0 `$7401`.
+- PF1 (primo piano, piani 1, 3, 5, 7): buffer interlacciato da `$626FE`, 44 byte per piano, riga 176
+  (BPL1MOD `$84`), scroll verticale circolare: il copper rimette i puntatori alla riga del giro.
+- PF2 (sfondo, piani 2, 4, 6) a `$F0000`/`$F5000`/`$FA000`: **80 byte per riga = 640 px**, 256 righe
+  (BPL2MOD `$24`), giro verticale con il copper (`WAIT $3701` dopo `$FFD7`).
+- Colori: banco 0 colori 0-31 (PF1 0-15, sprite 16-31), PF2 dal 32 (PF2OF = 5); BPLCON2 `$0024` (sprite
+  davanti a tutto), BPLCON1 diverso per i due playfield.  Cielo a sfumatura: COLOR00 cambiato ogni 16 righe.
+- Oggetti: blit cookie-cut larghi 2 o 3 parole (`$B8E2`-`$B9E6`, attesa del blitter a `$B52A`), tile
+  dello sfondo copiati a colonne (`$1C6xx`-`$1C8xx`).  Zool e gli sprite: canali hardware.
+
 ## Verso il 16:9 (piano)
 Larghezza giusta: a 256 righe PAL (pixel 1,067:1 su un 4:3), 16:9 = 256*16/9/1,067 ≈ 427 colonne →
 **432 px** (27 parole), cioe' 56 px in piu' per lato. Per le 236 righe di gioco basterebbero ~394, ma il
@@ -120,8 +158,8 @@ inventati. Pezzi (come la tappa 4 di F1GP, ma per un motore a tile 2D):
    indirizzi (176 = `$B0`, 132 = `$84`, 44 = `$2C`).
 3. **Telecamera e oggetti**: le finestre di attivazione/ritaglio dei nemici e degli oggetti sono pensate
    per 320 px: vanno allargate, altrimenti i nemici compaiono dal nulla dentro la parte nuova.
-4. **PF2**: lo sfondo si ripete ogni 320 px; con 432 px il compositore puo' leggere a giro (modulo 40)
-   oppure si allarga il buffer.
+4. **PF2**: in AGA lo sfondo e' gia' largo 640 px (80 byte per riga): per 432 colonne basta leggerne di
+   piu' (va visto come scorre e dove si ripete).
 5. **HUD e schermate fisse**: al centro, con i lati neri (o allargati se la grafica lo permette).
 
 Prima del 16:9 serve il port che gira a 4:3: runner PAL (313 righe, 50 Hz; quello di F1GP e' NTSC),

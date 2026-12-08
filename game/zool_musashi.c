@@ -28,6 +28,8 @@ int g_zool_interprete_puro;                 /* niente ritorni al nativo: per le 
 /* Aggiunge l'indirizzo prima della `]` finale, riscrivendo il file: resta sempre un
  * TOML valido anche se il gioco si ferma subito dopo.  funzione = 0: un salto calcolato,
  * che resta commentato (l'interprete lo esegue lo stesso). */
+int genesis_game_instruction_hook(uint32_t pc);
+
 void zool_scoperta(uint32_t pc, int funzione) {
     static uint8_t visti[0x1000000 / 8];
     if (pc & 1 || pc >= 0x1000000u || visti[pc >> 3] >> (pc & 7) & 1) return;
@@ -166,7 +168,10 @@ void zool_interpreta_fino_al_ritorno(uint32_t pc) {
             return;
         }
         uint32_t ora = g_cpu.PC & 0xFFFFFFu;
-        if (0) {
+        /* gli agganci del disco valgono anche qui; gli altri no (l'interprete esegue l'automodifica) */
+        if (ora == 0x88A8u) genesis_game_instruction_hook(ora);
+        if (ora == 0x521Cu || ora == 0x54CAu) {
+            genesis_game_instruction_hook(ora);
             g_cpu.PC = m68k_read32(g_cpu.A[7]);
             g_cpu.A[7] += 4;
             dentro();

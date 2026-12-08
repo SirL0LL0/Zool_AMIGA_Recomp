@@ -34,6 +34,8 @@ void amiga_glue_salta_al_quadro(void);
 void     amiga_hw_init(void);
 /* i timer dei CIA portati a adesso (alzano i loro interrupt); i cicli CPU al prossimo, UINT64_MAX nessuno */
 uint64_t amiga_hw_eventi(void);
+/* la prossima scrittura del registro custom off (CPU o copper) prende il valore v */
+void     amiga_hw_sostituisci_scrittura(uint32_t off, uint16_t v);
 extern int g_amiga_ritmo_pal;                 /* 1 = un VBlank su 6 non arriva: 50 Hz per chi li conta */
 uint16_t amiga_hw_colore(int i);              /* COLORxx in questo momento, $0RGB */
 /* I marchi di scrittura (il 3D a risoluzione piena, game/f1gp_3d.c): se g_amiga_marchi c'e', ogni
