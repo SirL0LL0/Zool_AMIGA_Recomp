@@ -1,0 +1,22 @@
+# --- generati -------------------------------------------------------------
+build/
+dist/
+*.o
+*.obj
+*.exe
+__pycache__/
+*.pyc
+
+# --- dati del gioco: MAI nel repository -----------------------------------
+# Il port e' una ricetta: si leggono dai floppy originali
+Dischi_Originali/
+dati/
+saves/
+*.ipf
+*.adf
+*.trk
+*.uss
+*.rom
+
+# --- file di lavoro degli strumenti --------------------------------------
+tools/_*

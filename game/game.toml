@@ -1,0 +1,50 @@
+# game.toml - Zool (Amiga, Gremlin 1992)
+#
+# L'immagine nasce da game/prepara_immagine.py: la memoria lasciata dal loader del
+# disco 1 prima di `jmp $1002` (gioco decompresso a $1000-$55B5C), vettori in testa
+# (SSP $14EC, PC $1002).  Vedi documentazione/analisi.md.
+
+[game]
+output_prefix = "zool"
+annotations = "zool_annotations.csv"
+discovery_files = ["funzioni_scoperte.toml"]
+
+[ram_layout]
+game_mode      = 0x000000
+vint_runcount  = 0x000000
+vint_routine   = 0x000000
+plc_pending    = 0x000000
+initial_ssp    = 0x0014EC
+vbla_stack     = 0x0014EC
+intr_stack     = 0x0014EC
+player_object  = 0x000000
+level_modes    = []
+
+# Agganci (kind = "game_hook"): prima dell'istruzione il C generato chiama
+# g_game_spec.instruction_hook (game/zool_spec.c).
+# Il trackloader del gioco: $521C legge la traccia sotto la testina, $54CA la scrive;
+# $88A8 chiede il disco 1 o 2 (il port lo cambia da solo).
+[[widescreen_site]]
+addr = 0x00521C
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x0054CA
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x0088A8
+kind = "game_hook"
+
+# codice automodificante: il jsr del VBlank a $AED2 chiama la routine scritta in $AED4
+# (game/zool_spec.c, lavoro_del_quadro): l'aggancio sta all'ingresso della destinazione originale
+[[widescreen_site]]
+addr = 0x0148EC
+kind = "game_hook"
+
+[functions]
+# $1002 ingresso, $67B6 inizio vero, $67C4 gestore della privilege violation ($20),
+# $AE62 gestore del livello 3 (copper/VBlank/blitter)
+extra = [0x001002, 0x0067B6, 0x0067C4, 0x00AE62, 0x00521C, 0x0054CA, 0x0088A8, 0x005858,
+         # le routine che il gioco scrive nell'operando del jsr a $AED2 (vedi sopra)
+         0x0148EC, 0x007874, 0x007E56, 0x0081CC, 0x00B526, 0x00DB64, 0x00F75E]

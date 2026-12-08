@@ -1,0 +1,524 @@
+/* amiga_hw.c - chip custom, CIA-A e video di un A500 (OCS), quanto basta ai
+ * giochi che prendono la macchina.
+ *
+ * Video: a fine quadro il copper (MOVE e WAIT) viene eseguito riga per riga
+ * e i bitplane producono i pixel nella finestra di visualizzazione
+ * DIWSTRT/DIWSTOP, con il fetch DDFSTRT/DDFSTOP, lo scroll BPLCON1 e i modi
+ * EHB e HAM.
+ * Blitter: istantaneo alla scrittura di BLTSIZE (area, riempimento, linee).
+ * Tastiera: un codice per quadro nel registro seriale del CIA-A, come fa il
+ * controller della tastiera dell'Amiga, con l'interrupt PORTS.
+ */
+#include "amiga_hw.h"
+#include "amiga_debug.h"
+#include "amiga_paula.h"
+#include "amiga_cia.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "genesis_runtime.h"     /* g_cycle_accumulator: posizione del pennello */
+
+uint8_t *g_amiga_mem;
+uint32_t g_amiga_mem_size;
+uint64_t g_amiga_letture_vhpos;     /* diagnostica: letture di VHPOSR */
+
+static uint16_t s_custom[0x100];
+static uint16_t s_dmacon, s_intena, s_intreq;
+static uint32_t s_quadro[AMIGA_LARGHEZZA * AMIGA_ALTEZZA];
+uint32_t *g_amiga_marchi, g_amiga_marchio_ora;
+int (*g_amiga_osserva_scrittura)(uint32_t a, int blitter);
+void (*g_amiga_osserva_blit)(void);
+static uint32_t s_marchi_quadro[AMIGA_LARGHEZZA * AMIGA_ALTEZZA];
+static uint32_t s_riga_piano0[AMIGA_ALTEZZA];          /* indirizzo del primo bitplane a ogni riga mostrata */
+static int s_altezza_visibile = AMIGA_ALTEZZA_GIOCO;   /* righe della finestra video (DIWSTRT-DIWSTOP) */
+static int s_larghezza_visibile = AMIGA_LARGHEZZA_GIOCO;
+static int s_blit_zero = 1;                            /* BZERO di DMACONR */
+static unsigned long s_quadri;
+
+static uint8_t s_tasti[64];
+static int s_n_tasti;
+
+static int s_fuoco1, s_fuoco2, s_su, s_giu, s_sx, s_dx, s_mx, s_my, s_destro;
+static int s_pot_x = 128, s_pot_y = 128;       /* joystick analogico, 0-255 */
+
+static uint16_t leggi_mem16(uint32_t a) {
+    a &= 0xFFFFFEu;
+    return a + 1 < g_amiga_mem_size ? (uint16_t)(g_amiga_mem[a] << 8 | g_amiga_mem[a + 1]) : 0;
+}
+
+/* istante attuale in cicli CPU dall'avvio: quadri completati + posizione nel quadro */
+static uint64_t adesso(void) {
+    return (uint64_t)s_quadri * AMIGA_CICLI_QUADRO + g_cycle_accumulator / g_amiga_cpu_x;
+}
+
+/* ------------------------------------------------------------ blitter */
+
+static uint32_t reg_pt(uint32_t off) {
+    return ((uint32_t)s_custom[off / 2] << 16 | s_custom[off / 2 + 1]) & 0xFFFFFEu;
+}
+static void metti_pt(uint32_t off, uint32_t v) {
+    s_custom[off / 2] = (uint16_t)(v >> 16);
+    s_custom[off / 2 + 1] = (uint16_t)v;
+}
+static void scrivi_mem16(uint32_t a, uint16_t v) {
+    a &= 0xFFFFFEu;
+    if (a + 1 < g_amiga_mem_size) {
+        if (g_amiga_osserva_scrittura && g_amiga_osserva_scrittura(a, 1)) return;
+        g_amiga_mem[a] = (uint8_t)(v >> 8); g_amiga_mem[a + 1] = (uint8_t)v;
+        if (g_amiga_marchi) g_amiga_marchi[a] = g_amiga_marchi[a + 1] = g_amiga_marchio_ora;
+    }
+}
+static uint16_t minterm(uint8_t lf, uint16_t a, uint16_t b, uint16_t c) {
+    uint16_t r = 0;
+    if (lf & 0x80) r |= a & b & c;
+    if (lf & 0x40) r |= a & b & ~c;
+    if (lf & 0x20) r |= a & ~b & c;
+    if (lf & 0x10) r |= a & ~b & ~c;
+    if (lf & 0x08) r |= ~a & b & c;
+    if (lf & 0x04) r |= ~a & b & ~c;
+    if (lf & 0x02) r |= ~a & ~b & c;
+    if (lf & 0x01) r |= ~a & ~b & ~c;
+    return r;
+}
+
+static void blit_area(uint16_t size) {
+    uint16_t con0 = s_custom[0x40 / 2], con1 = s_custom[0x42 / 2];
+    uint32_t pa = reg_pt(0x50), pb = reg_pt(0x4C), pc = reg_pt(0x48), pd = reg_pt(0x54);
+    int16_t ma = (int16_t)(s_custom[0x64 / 2] & 0xFFFE), mb = (int16_t)(s_custom[0x62 / 2] & 0xFFFE);
+    int16_t mc = (int16_t)(s_custom[0x60 / 2] & 0xFFFE), md = (int16_t)(s_custom[0x66 / 2] & 0xFFFE);
+    int alto = size >> 6, largo = size & 63;
+    int discesa = (con1 & 2) != 0, usa_a = con0 & 0x800, usa_b = con0 & 0x400, usa_c = con0 & 0x200, usa_d = con0 & 0x100;
+    int sa = con0 >> 12, sb = con1 >> 12, passo = discesa ? -2 : 2;
+    int riempi = discesa && (con1 & 0x18), esclusivo = (con1 & 0x10) != 0;
+    uint16_t ad = s_custom[0x74 / 2], bd = s_custom[0x72 / 2], cd = s_custom[0x70 / 2];
+    uint16_t a_prima = 0, b_prima = 0;
+    uint8_t lf = (uint8_t)con0;
+    if (!alto) alto = 1024;
+    if (!largo) largo = 64;
+    s_blit_zero = 1;
+    for (int y = 0; y < alto; y++) {
+        int riporto = (con1 & 4) != 0;     /* FCI */
+        for (int x = 0; x < largo; x++) {
+            if (usa_a) { ad = leggi_mem16(pa); pa += (uint32_t)passo; }
+            if (usa_b) { bd = leggi_mem16(pb); pb += (uint32_t)passo; }
+            if (usa_c) { cd = leggi_mem16(pc); pc += (uint32_t)passo; }
+            uint16_t am = ad;
+            if (x == 0) am &= s_custom[0x44 / 2];
+            if (x == largo - 1) am &= s_custom[0x46 / 2];
+            uint16_t as, bs;
+            if (discesa) {
+                as = (uint16_t)(((uint32_t)am << 16 | a_prima) >> (16 - sa));
+                bs = (uint16_t)(((uint32_t)bd << 16 | b_prima) >> (16 - sb));
+            } else {
+                as = (uint16_t)(((uint32_t)a_prima << 16 | am) >> sa);
+                bs = (uint16_t)(((uint32_t)b_prima << 16 | bd) >> sb);
+            }
+            a_prima = am;
+            b_prima = bd;
+            uint16_t d = minterm(lf, as, bs, cd);
+            if (riempi) {
+                uint16_t f = 0;
+                for (int b = 0; b < 16; b++) {
+                    int pieno = (d >> b) & 1, esce;
+                    if (esclusivo) { riporto ^= pieno; esce = riporto; }
+                    else { esce = pieno | riporto; riporto ^= pieno; }
+                    f |= (uint16_t)(esce << b);
+                }
+                d = f;
+            }
+            if (d) s_blit_zero = 0;
+            if (usa_d) { scrivi_mem16(pd, d); pd += (uint32_t)passo; }
+        }
+        if (discesa) {
+            pa -= (uint32_t)(int32_t)ma; pb -= (uint32_t)(int32_t)mb;
+            pc -= (uint32_t)(int32_t)mc; pd -= (uint32_t)(int32_t)md;
+        } else {
+            pa += (uint32_t)(int32_t)ma; pb += (uint32_t)(int32_t)mb;
+            pc += (uint32_t)(int32_t)mc; pd += (uint32_t)(int32_t)md;
+        }
+    }
+    metti_pt(0x50, pa); metti_pt(0x4C, pb); metti_pt(0x48, pc); metti_pt(0x54, pd);
+}
+
+static void blit_linea(uint16_t size) {
+    uint16_t con0 = s_custom[0x40 / 2], con1 = s_custom[0x42 / 2];
+    uint32_t pc = reg_pt(0x48);
+    int32_t pa = (int16_t)s_custom[0x52 / 2];   /* l'errore di Bresenham sta in BLTAPTL */
+    int16_t ma = (int16_t)s_custom[0x64 / 2], mb = (int16_t)s_custom[0x62 / 2], mc = (int16_t)s_custom[0x60 / 2];
+    int alto = size >> 6, sh = con0 >> 12, sb = con1 >> 12;
+    int segno = (con1 & 0x40) != 0, singolo = (con1 & 2) != 0, punto_fatto = 0;
+    uint16_t adat = s_custom[0x74 / 2] & s_custom[0x44 / 2], bdat = s_custom[0x72 / 2];
+    uint8_t lf = (uint8_t)con0;
+    if (!alto) alto = 1024;
+    s_blit_zero = 1;
+    for (int i = 0; i < alto; i++) {
+        uint16_t c = leggi_mem16(pc), b = (bdat >> sb) & 1 ? 0xFFFF : 0;
+        uint16_t d = minterm(lf, (uint16_t)(adat >> sh), b, c);
+        if (d) s_blit_zero = 0;
+        if (!singolo || !punto_fatto) scrivi_mem16(pc, d);
+        punto_fatto = 1;
+        sb = (sb - 1) & 15;
+#define PIU_X() do { if (++sh == 16) { sh = 0; pc += 2; } } while (0)
+#define MENO_X() do { if (sh-- == 0) { sh = 15; pc -= 2; } } while (0)
+#define PIU_Y() do { pc += (uint32_t)(int32_t)mc; punto_fatto = 0; } while (0)
+#define MENO_Y() do { pc -= (uint32_t)(int32_t)mc; punto_fatto = 0; } while (0)
+        pa = (int16_t)(pa + (segno ? mb : ma));
+        if (!segno) {
+            if (con1 & 0x10) { if (con1 & 8) MENO_X(); else PIU_X(); }
+            else { if (con1 & 8) MENO_Y(); else PIU_Y(); }
+        }
+        if (con1 & 0x10) { if (con1 & 4) MENO_Y(); else PIU_Y(); }
+        else { if (con1 & 4) MENO_X(); else PIU_X(); }
+        segno = pa < 0;
+    }
+    s_custom[0x52 / 2] = (uint16_t)pa;
+    metti_pt(0x48, pc);
+    metti_pt(0x54, pc);
+    s_custom[0x40 / 2] = (uint16_t)((con0 & 0x0FFF) | sh << 12);
+}
+
+static void scrivi_custom(uint32_t off, uint16_t v) {
+    g_dstat.custom_s++;
+    off &= 0x1FE;
+    if (off == 0x058 && g_amiga_osserva_blit) { s_custom[0x58 / 2] = v; g_amiga_osserva_blit(); }
+    if (off == 0x058) {                               /* BLTSIZE: parte e finisce subito */
+        static long log_da = -2, log_a;               /* AMIGA_LOG_BLIT=quadro[:fino]: i blit di quei quadri */
+        if (log_da == -2) {
+            const char *e = getenv("AMIGA_LOG_BLIT");
+            char *fine = NULL;
+            log_da = e ? strtol(e, &fine, 10) : -1;
+            log_a = fine && *fine == ':' ? strtol(fine + 1, NULL, 10) : log_da;
+        }
+        if (log_da >= 0 && (long)s_quadri >= log_da && (long)s_quadri <= log_a)
+            fprintf(stderr, "[blit] q%lu con %04X %04X A %06X B %06X C %06X D %06X mod %d %d %d %d alto %d largo %d prima %04X ultima %04X dati %04X %04X rit %06X\n",
+                    s_quadri, s_custom[0x40 / 2], s_custom[0x42 / 2], reg_pt(0x50), reg_pt(0x4C), reg_pt(0x48), reg_pt(0x54),
+                    (int16_t)s_custom[0x64 / 2], (int16_t)s_custom[0x62 / 2], (int16_t)s_custom[0x60 / 2], (int16_t)s_custom[0x66 / 2],
+                    v >> 6 ? v >> 6 : 1024, v & 63 ? v & 63 : 64, s_custom[0x44 / 2], s_custom[0x46 / 2],
+                    s_custom[0x74 / 2], s_custom[0x72 / 2], g_amiga_ultimo_ritorno);
+        if (s_custom[0x42 / 2] & 1) blit_linea(v); else blit_area(v);
+        s_intreq |= 0x0040;                           /* BLIT */
+        amiga_interrupt_presto();
+        return;
+    }
+    if (off >= 0x0A0 && off < 0x0E0) {                /* audio: prima si genera fin qui */
+        amiga_paula_avanza(adesso());
+        amiga_paula_registro(off, v);
+    }
+    switch (off) {
+    case 0x096: {
+        uint16_t prima = s_dmacon;
+        s_dmacon = (v & 0x8000) ? (uint16_t)(s_dmacon | (v & 0x7FFF)) : (uint16_t)(s_dmacon & ~v);
+        if ((prima ^ s_dmacon) & 0x020F) {
+            amiga_paula_avanza(adesso());
+            amiga_paula_dmacon(prima, s_dmacon);
+        }
+        return;
+    }
+    case 0x09A:
+        s_intena = (v & 0x8000) ? (uint16_t)(s_intena | (v & 0x7FFF)) : (uint16_t)(s_intena & ~v);
+        amiga_interrupt_presto();
+        return;
+    case 0x09C:
+        s_intreq = (v & 0x8000) ? (uint16_t)(s_intreq | (v & 0x7FFF)) : (uint16_t)(s_intreq & ~v);
+        amiga_interrupt_presto();
+        return;
+    case 0x088: return;                  /* COPJMP1: il copper riparte da COP1LC a ogni quadro */
+    }
+    s_custom[off / 2] = v;
+}
+
+static uint16_t joydat(int su, int giu, int sx, int dx) {
+    int b1 = dx, b9 = sx, b0 = giu ^ dx, b8 = su ^ sx;
+    return (uint16_t)(b9 << 9 | b8 << 8 | b1 << 1 | b0);
+}
+
+static uint16_t leggi_custom(uint32_t off) {
+    off &= 0x1FE;
+    g_dstat.custom_l++;
+    uint32_t t = g_cycle_accumulator / g_amiga_cpu_x;      /* tempo dei chip, non della CPU */
+    uint32_t riga = t / AMIGA_CICLI_RIGA, h = (t % AMIGA_CICLI_RIGA) / 2;
+    switch (off) {
+    case 0x002: return (uint16_t)(s_dmacon | (s_blit_zero ? 0x2000 : 0));
+    case 0x004: return (uint16_t)(0x8000u | ((riga >> 8) & 1));   /* Agnus PAL (id 0), quadro lungo */
+    case 0x006: g_amiga_letture_vhpos++; return (uint16_t)((riga & 0xFF) << 8 | (h & 0xFF));
+    case 0x00A: return (uint16_t)((s_my & 0xFF) << 8 | (s_mx & 0xFF));
+    case 0x00C: return joydat(s_su, s_giu, s_sx, s_dx);
+    case 0x014: return (uint16_t)(s_pot_x << 8 | s_pot_y);   /* POT1DAT */
+    case 0x016: return (uint16_t)(0xFF00 & ~(s_destro ? 0x0400 : 0));   /* POTGOR: DATLY = destro porta 0 */
+    case 0x01C: return s_intena;
+    case 0x01E: return s_intreq;
+    }
+    return s_custom[off / 2];
+}
+
+/* AMIGA_LOG_LETTURE=da:a  le letture di chip custom e CIA fra quei quadri (con il ritorno
+ * dell'ultima chiamata), per capire su cosa aspetta un ciclo del gioco */
+static void log_lettura(uint32_t a, int largo) {
+    static long da = -2, fino;
+    if (da == -2) {
+        const char *e = getenv("AMIGA_LOG_LETTURE");
+        char *f = NULL;
+        da = e ? strtol(e, &f, 10) : -1;
+        fino = f && *f == ':' ? strtol(f + 1, NULL, 10) : da;
+    }
+    if (da >= 0 && (long)s_quadri >= da && (long)s_quadri <= fino)
+        fprintf(stderr, "[lettura] q%lu %s $%06X rit $%06X\n", s_quadri, largo ? "w" : "b", a, g_amiga_ultimo_ritorno);
+}
+
+uint8_t amiga_hw_read8(uint32_t a) {
+    log_lettura(a, 0);
+    if (a >= 0xBF0000 && a < 0xC00000) g_dstat.cia++;
+    if (a >= 0xDFF000 && a < 0xDFF200) {
+        uint16_t v = leggi_custom(a & ~1u);
+        return (a & 1) ? (uint8_t)v : (uint8_t)(v >> 8);
+    }
+    if ((a & 0xFFF000) == 0xBFE000 && (a & 1)) {           /* CIA-A, registri dispari */
+        int reg = (a >> 8) & 15;
+        uint8_t v = amiga_cia_leggi(0, reg, adesso(), (uint32_t)s_quadri);
+        /* PRA: OVL e LED come scritti; il drive (attivi bassi): /CHNG 1 = disco dentro,
+         * /WPRO 0 = protetto, /TK0 0 = testina sulla traccia 0, /RDY 0 = pronto (il disco vero
+         * lo fa l'aggancio del trackloader, game/zool_spec.c); fuoco dei due joystick */
+        if (reg == 0) return (uint8_t)((v & 0x03) | 0x04 | (s_fuoco1 ? 0 : 0x40) | (s_fuoco2 ? 0 : 0x80));
+        return v;
+    }
+    if ((a & 0xFFF000) == 0xBFD000 && !(a & 1)) {          /* CIA-B, registri pari */
+        uint32_t riga = (uint32_t)(adesso() / AMIGA_CICLI_RIGA);
+        return amiga_cia_leggi(1, (a >> 8) & 15, adesso(), riga);
+    }
+    return 0xFF;
+}
+uint16_t amiga_hw_read16(uint32_t a) {
+    if (a >= 0xDFF000 && a < 0xDFF200) { log_lettura(a, 1); return leggi_custom(a); }
+    return (uint16_t)(amiga_hw_read8(a) << 8 | amiga_hw_read8(a + 1));
+}
+
+void amiga_hw_write8(uint32_t a, uint8_t v) {
+    if (a >= 0xDFF000 && a < 0xDFF200) { scrivi_custom(a & ~1u, (uint16_t)(v << 8 | v)); return; }
+    if ((a & 0xFFF000) == 0xBFE000 && (a & 1)) amiga_cia_scrivi(0, (a >> 8) & 15, v, adesso());
+    else if ((a & 0xFFF000) == 0xBFD000 && !(a & 1)) amiga_cia_scrivi(1, (a >> 8) & 15, v, adesso());
+}
+void amiga_hw_write16(uint32_t a, uint16_t v) {
+    if (a >= 0xDFF000 && a < 0xDFF200) { scrivi_custom(a, v); return; }
+    amiga_hw_write8(a, (uint8_t)(v >> 8));
+    amiga_hw_write8(a + 1, (uint8_t)v);
+}
+
+int amiga_hw_livello_interrupt(void) {
+    if (!(s_intena & 0x4000)) return 0;
+    uint16_t att = s_intena & s_intreq & 0x3FFF;
+    if (att & 0x2000) return 6;
+    if (att & 0x1800) return 5;
+    if (att & 0x0780) return 4;
+    if (att & 0x0070) return 3;
+    if (att & 0x0008) return 2;
+    if (att & 0x0007) return 1;
+    return 0;
+}
+
+static uint32_t rgb(uint16_t c) {
+    uint32_t r = (c >> 8) & 15, g = (c >> 4) & 15, b = c & 15;
+    return 0xFF000000u | (r * 17) << 16 | (g * 17) << 8 | (b * 17);
+}
+
+static void disegna(void) {
+    uint32_t pc = (uint32_t)s_custom[0x80 / 2] << 16 | s_custom[0x82 / 2];
+    /* le righe fuori dalla finestra video restano nere (bordo) */
+    for (int i = 0; i < AMIGA_LARGHEZZA * AMIGA_ALTEZZA; i++) s_quadro[i] = 0xFF000000u;
+    int attesa = -1, fermo = 0;
+    uint32_t pt[6] = {0};
+    for (int riga = 0; riga < (int)AMIGA_RIGHE_QUADRO; riga++) {
+        while (!fermo) {
+            if (attesa >= 0) { if (riga < attesa) break; attesa = -1; }
+            uint16_t i1 = leggi_mem16(pc), i2 = leggi_mem16(pc + 2);
+            pc += 4;
+            if (!(i1 & 1)) {                                   /* MOVE */
+                uint32_t reg = i1 & 0x1FE;
+                scrivi_custom(reg, i2);
+                if (reg >= 0xE0 && reg < 0xF8) {
+                    int p = (int)(reg - 0xE0) / 4;
+                    pt[p] = (uint32_t)s_custom[(0xE0 + p * 4) / 2] << 16 | s_custom[(0xE2 + p * 4) / 2];
+                }
+            } else if (!(i2 & 1)) {                            /* WAIT */
+                if (i1 == 0xFFFF && i2 == 0xFFFE) { fermo = 1; break; }
+                int v = i1 >> 8;
+                if (riga > 255 && v < 0x80) v += 256;
+                attesa = v;
+                if (riga < attesa) break;
+                attesa = -1;
+            }
+        }
+        uint16_t diw = s_custom[0x8E / 2], diwstop = s_custom[0x90 / 2];
+        int v0 = diw >> 8, v1 = (diwstop >> 8) | ((diwstop & 0x8000) ? 0 : 0x100);
+        int h0 = diw & 0xFF, h1 = (diwstop & 0xFF) | 0x100;
+        if (v1 - v0 >= 64) s_altezza_visibile = v1 - v0 < AMIGA_ALTEZZA ? v1 - v0 : AMIGA_ALTEZZA;
+        if (h1 - h0 >= 64) s_larghezza_visibile = h1 - h0 < AMIGA_LARGHEZZA ? h1 - h0 : AMIGA_LARGHEZZA;
+        if (riga < v0 || riga >= v1) continue;
+        int y = riga - v0;
+        uint16_t con0 = s_custom[0x100 / 2], con1 = s_custom[0x102 / 2];
+        int piani = (con0 >> 12) & 7;
+        int hires = (con0 & 0x8000) != 0, ham = (con0 & 0x0800) != 0;
+        int dbl = (con0 & 0x0400) != 0, pf2pri = (s_custom[0x104 / 2] & 0x40) != 0;
+        if (piani > 6) piani = 6;
+        if ((s_dmacon & 0x0300) != 0x0300) piani = 0;
+        int16_t mod1 = (int16_t)s_custom[0x108 / 2], mod2 = (int16_t)s_custom[0x10A / 2];
+        /* quanti byte legge il fetch per riga, e da quale colonna */
+        int ds = s_custom[0x92 / 2] & 0xFC, de = s_custom[0x94 / 2] & 0xFC;
+        if (de <= ds) { ds = 0x38; de = 0xD0; }
+        int parole = hires ? (de - ds) / 4 + 2 : (de - ds) / 8 + 1;
+        int bit_riga = parole * 16;
+        int primo = ds * 2 + 17 - h0;      /* colonna del framebuffer del primo pixel letto */
+        if (y < AMIGA_ALTEZZA) {
+            s_riga_piano0[y] = pt[0];
+            uint32_t *out = &s_quadro[y * AMIGA_LARGHEZZA];
+            int largo = h1 - h0 < AMIGA_LARGHEZZA ? h1 - h0 : AMIGA_LARGHEZZA;
+            uint16_t tenuto = s_custom[0x180 / 2];
+            uint32_t *marchi = &s_marchi_quadro[y * AMIGA_LARGHEZZA];
+            for (int x = 0; x < largo; x++) {
+                int col = 0;
+                uint32_t marchio = 0;
+                for (int p = 0; p < piani; p++) {
+                    int scroll = (p & 1) ? (con1 >> 4) & 15 : con1 & 15;
+                    int i = hires ? (x - primo) * 2 - scroll : x - primo - scroll;
+                    if (i < 0 || i >= bit_riga) continue;
+                    uint32_t a = pt[p] + (uint32_t)(i >> 3);
+                    uint8_t b = a < g_amiga_mem_size ? g_amiga_mem[a] : 0;
+                    col |= ((b >> (7 - (i & 7))) & 1) << p;
+                    if (g_amiga_marchi && a < g_amiga_mem_size && g_amiga_marchi[a] > marchio) marchio = g_amiga_marchi[a];
+                }
+                marchi[x] = marchio;
+                if (dbl) {
+                    /* dual playfield: PF1 = piani 1, 3, 5 (colori 0-7), PF2 = piani 2, 4, 6
+                     * (colori 8-15); 0 e' trasparente, PF2PRI (BPLCON2 bit 6) mette PF2 davanti */
+                    int c1 = (col & 1) | (col >> 1 & 2) | (col >> 2 & 4);
+                    int c2 = (col >> 1 & 1) | (col >> 2 & 2) | (col >> 3 & 4);
+                    int c = pf2pri ? (c2 ? 8 + c2 : c1) : (c1 ? c1 : c2 ? 8 + c2 : 0);
+                    out[x] = rgb(s_custom[0x180 / 2 + c]);
+                } else if (ham) {
+                    switch (col >> 4) {
+                    case 0: tenuto = s_custom[0x180 / 2 + (col & 15)]; break;
+                    case 1: tenuto = (uint16_t)((tenuto & 0xFF0) | (col & 15)); break;
+                    case 2: tenuto = (uint16_t)((tenuto & 0x0FF) | (col & 15) << 8); break;
+                    default: tenuto = (uint16_t)((tenuto & 0xF0F) | (col & 15) << 4); break;
+                    }
+                    out[x] = rgb(tenuto);
+                } else if (col >= 32) {            /* Extra Half-Brite */
+                    out[x] = rgb((uint16_t)((s_custom[0x180 / 2 + col - 32] >> 1) & 0x777));
+                } else {
+                    out[x] = rgb(s_custom[0x180 / 2 + col]);
+                }
+            }
+        }
+        for (int p = 0; p < piani; p++) pt[p] += (uint32_t)(parole * 2 + ((p & 1) ? mod2 : mod1));
+    }
+}
+
+/* Sprite hardware (8 canali, 16 pixel lowres, 3 colori + trasparente).
+ * Ogni canale legge da SPRxPT: due parole di controllo (POS, CTL), poi una
+ * coppia DATA/DATB per riga fino a VSTOP, poi altre parole di controllo
+ * (riuso dello stesso canale piu' in basso) finche' POS e CTL sono 0.
+ * Il puntatore del mouse dei giochi e' quasi sempre lo sprite 0. Gli sprite
+ * stanno davanti ai bitplane (priorita' di default). Gli sprite "attaccati"
+ * (15 colori) non sono ancora gestiti. */
+static void disegna_sprite(void) {
+    uint16_t diw = s_custom[0x8E / 2];
+    int v0 = diw >> 8, h0 = diw & 0xFF;
+    if (!(s_dmacon & 0x0200) || !(s_dmacon & 0x0020)) return;      /* DMAEN + SPREN */
+    for (int n = 7; n >= 0; n--) {                                 /* lo 0 sopra tutti */
+        uint32_t pt = (uint32_t)s_custom[(0x120 + n * 4) / 2] << 16 | s_custom[(0x122 + n * 4) / 2];
+        for (int giro = 0; giro < 16; giro++) {
+            uint16_t pos = leggi_mem16(pt), ctl = leggi_mem16(pt + 2);
+            pt += 4;
+            if (pos == 0 && ctl == 0) break;
+            int vstart = (pos >> 8) | ((ctl & 4) << 6);
+            int vstop  = (ctl >> 8) | ((ctl & 2) << 7);
+            int hstart = ((pos & 0xFF) << 1) | (ctl & 1);
+            int base_col = 17 + (n / 2) * 4;
+            for (int riga = vstart; riga < vstop; riga++, pt += 4) {
+                uint16_t a = leggi_mem16(pt), b = leggi_mem16(pt + 2);
+                int y = riga - v0;
+                if (y < 0 || y >= AMIGA_ALTEZZA) continue;
+                for (int i = 0; i < 16; i++) {
+                    int c = ((a >> (15 - i)) & 1) | (((b >> (15 - i)) & 1) << 1);
+                    int x = hstart + i - h0;
+                    if (c && x >= 0 && x < AMIGA_LARGHEZZA)
+                        s_quadro[y * AMIGA_LARGHEZZA + x] = rgb(s_custom[0x180 / 2 + base_col - 1 + c]);
+                }
+            }
+        }
+    }
+}
+
+uint64_t g_amiga_cambi_schermo;
+
+int g_amiga_ritmo_pal;
+
+uint16_t amiga_hw_colore(int i) { return s_custom[0x180 / 2 + (i & 31)]; }
+
+void amiga_hw_init(void) { amiga_paula_init(&s_intreq); amiga_cia_init(&s_intreq, amiga_interrupt_presto); }
+
+/* i timer dei CIA fino a adesso; i cicli (della CPU, come g_cycle_accumulator) al prossimo */
+uint64_t amiga_hw_eventi(void) {
+    uint64_t ora = adesso();
+    amiga_cia_avanza(ora);
+    uint64_t p = amiga_cia_prossimo(ora);
+    return p == UINT64_MAX ? p : p * g_amiga_cpu_x;
+}
+
+int amiga_hw_audio(int16_t **campioni) { return amiga_paula_prendi(campioni); }
+
+void amiga_hw_fine_quadro(void) {
+    amiga_paula_avanza((uint64_t)(s_quadri + 1) * AMIGA_CICLI_QUADRO);   /* audio del quadro finito */
+    s_quadri++;
+    disegna();
+    disegna_sprite();
+    {   /* i quadri veri del gioco: quante volte cambia lo schermo mostrato */
+        static uint32_t prima;
+        uint32_t ora = (uint32_t)s_custom[0xE0 / 2] << 16 | s_custom[0xE2 / 2];
+        if (ora != prima) { prima = ora; g_amiga_cambi_schermo++; }
+    }
+    if (s_n_tasti && amiga_cia_seriale_abilitata()) {      /* un codice tastiera per quadro */
+        uint8_t k = s_tasti[0];
+        memmove(s_tasti, s_tasti + 1, (size_t)--s_n_tasti);
+        amiga_cia_seriale((uint8_t)~((k << 1) | (k >> 7)));
+    }
+    /* intro e menu sono scritti per i 50 Hz e contano i VBlank (musica, cursore, animazioni):
+     * li' a 60 Hz se ne consegnano 5 su 6 */
+    static unsigned turno_pal;
+    if (!g_amiga_ritmo_pal || ++turno_pal % 6) s_intreq |= 0x0020;   /* vertical blank */
+}
+
+const uint32_t *amiga_hw_framebuffer(void) { return s_quadro; }
+uint16_t amiga_hw_registro(uint32_t off) { return s_custom[(off & 0x1FEu) / 2]; }
+uint32_t amiga_hw_piano0(int y) { return y >= 0 && y < AMIGA_ALTEZZA ? s_riga_piano0[y] : 0; }
+
+/* la riga mostrata che comincia all'indirizzo a del primo bitplane, -1 se nessuna */
+int amiga_hw_riga_di(uint32_t a) {
+    for (int y = 0; y < s_altezza_visibile && y < AMIGA_ALTEZZA; y++) if ((s_riga_piano0[y] & 0xFFFFFEu) == (a & 0xFFFFFEu)) return y;
+    return -1;
+}
+
+const uint32_t *amiga_hw_marchi_quadro(void) { return g_amiga_marchi ? s_marchi_quadro : NULL; }
+int amiga_hw_altezza_visibile(void) { return s_altezza_visibile; }
+int amiga_hw_larghezza_visibile(void) { return s_larghezza_visibile; }
+
+void amiga_hw_tasto(uint8_t raw, int rilasciato) {
+    if (s_n_tasti < (int)sizeof s_tasti) s_tasti[s_n_tasti++] = (uint8_t)(raw | (rilasciato ? 0x80 : 0));
+}
+
+void amiga_hw_pot(int x, int y) { s_pot_x = x; s_pot_y = y; }
+
+void amiga_hw_joystick(int su, int giu, int sx, int dx, int fuoco) {
+    s_su = su; s_giu = giu; s_sx = sx; s_dx = dx; s_fuoco2 = fuoco;
+}
+
+void amiga_hw_mouse(int dx, int dy, int sinistro, int destro) {
+    s_mx += dx; s_my += dy; s_fuoco1 = sinistro; s_destro = destro;
+}
+
+/* per la finestra di debug */
+void amiga_hw_stato(uint16_t *dmacon, uint16_t *intena, uint16_t *intreq, uint8_t *icr) {
+    *dmacon = s_dmacon; *intena = s_intena; *intreq = s_intreq;
+    uint8_t m, cra, crb; uint16_t ta, tb;
+    amiga_cia_stato(0, &m, icr, &cra, &crb, &ta, &tb);
+}

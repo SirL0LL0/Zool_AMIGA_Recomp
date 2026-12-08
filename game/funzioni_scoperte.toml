@@ -1,0 +1,39 @@
+# Il codice che l'interprete ha trovato giocando, aggiunto da solo (game/zool_musashi.c):
+# alla prossima build diventa C.  Solo indirizzi, nessun dato del gioco.
+# Le righe commentate sono salti calcolati: l'interprete li esegue, ma come funzioni
+# potrebbero spezzarne altre, quindi si aggiungono a mano dopo un controllo.
+[functions]
+extra = [
+  0x003B4A,  # ritorno $008D30, quadro 62
+  0x003C12,  # ritorno $008D40, quadro 62
+  0x003E9A,  # ritorno $003C16, quadro 62
+  0x003F3A,  # ritorno $003C1A, quadro 62
+  0x003C96,  # ritorno $008D4A, quadro 62
+  0x003CD0,  # ritorno $008D54, quadro 62
+  0x003FB8,  # ritorno $00AF02, quadro 63
+  0x0042E8,  # ritorno $004006, quadro 63
+  0x0047FA,  # ritorno $0042F2, quadro 63
+  0x004140,  # ritorno $003FDC, quadro 66
+  0x00418E,  # ritorno $00416A, quadro 66
+  0x004650,  # ritorno $00432C, quadro 66
+  0x00448E,  # ritorno $00432C, quadro 102
+  0x004662,  # ritorno $00432C, quadro 147
+  0x0043D8,  # ritorno $00432C, quadro 220
+  0x0043F4,  # ritorno $00432C, quadro 238
+  0x004844,  # ritorno $00432C, quadro 2456
+  0x004684,  # ritorno $00432C, quadro 2492
+  0x0047AC,  # ritorno $004698, quadro 2492
+  0x004844,  # ritorno $00432C, quadro 2456
+  0x004684,  # ritorno $00432C, quadro 2492
+  0x0047AC,  # ritorno $004698, quadro 2492
+  0x004612,  # ritorno $00432C, quadro 2603
+  0x004844,  # ritorno $00432C, quadro 2456
+  0x004684,  # ritorno $00432C, quadro 2492
+  0x0047AC,  # ritorno $004698, quadro 2492
+  0x004612,  # ritorno $00432C, quadro 2603
+  0x004844,  # ritorno $00432C, quadro 2456
+  0x004684,  # ritorno $00432C, quadro 2492
+  0x0047AC,  # ritorno $004698, quadro 2492
+  0x004612,  # ritorno $00432C, quadro 2603
+  0x00437E,  # ritorno $00432C, quadro 3555
+]
