@@ -1,0 +1,27 @@
+# Funzioni della versione ECS trovate dall'interprete (game/zool_musashi.c): le aggiunge da solo.
+[functions]
+extra = [
+  0x004228,  # ritorno $009022, quadro 334
+  0x0042F0,  # ritorno $009032, quadro 334
+  0x004578,  # ritorno $0042F4, quadro 334
+  0x004618,  # ritorno $0042F8, quadro 334
+  0x004374,  # ritorno $00903C, quadro 334
+  0x0043AE,  # ritorno $009046, quadro 334
+  0x004696,  # ritorno $00AD36, quadro 335
+  0x0049C6,  # ritorno $0046E4, quadro 335
+  0x004ED8,  # ritorno $0049D0, quadro 335
+  0x00481E,  # ritorno $0046BA, quadro 338
+  0x00486C,  # ritorno $004848, quadro 338
+  0x004D2E,  # ritorno $004A0A, quadro 338
+  0x004B6C,  # ritorno $004A0A, quadro 374
+  0x004D40,  # ritorno $004A0A, quadro 419
+  0x004AB6,  # ritorno $004A0A, quadro 492
+  0x004AD2,  # ritorno $004A0A, quadro 510
+  0x00FD14,  # ritorno $00ACE0, quadro 1417
+  0x01D42E,  # ritorno $00FD1A, quadro 1417
+  0x01D4C2,  # ritorno $00FD20, quadro 1417
+  0x01CB58,  # ritorno $00FD3A, quadro 1417
+  0x01CD2C,  # ritorno $01CD0A, quadro 1417
+  0x01CE30,  # ritorno $01CD24, quadro 1417
+  0x00D75A,  # ritorno $00FD40, quadro 1417
+]

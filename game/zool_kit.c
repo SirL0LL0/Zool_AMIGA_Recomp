@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "immagine_crc.h"
+#include "amiga_codice.h"     /* la versione del gioco: CRC e lunghezza dell'immagine */
 
 void zool_interpreta_fino_al_ritorno(uint32_t pc);
 void zool_scoperta(uint32_t pc, int funzione);
@@ -18,16 +18,16 @@ void m68k_illegal_trap(uint32_t pc, uint16_t opcode) {
     amiga_esame("[errore] istruzione illegale a $%06X (opcode $%04X)", pc, opcode);
 }
 
-size_t amiga_lingue_lung_base(void) { return AMIGA_IMAGE_LUNGHEZZA; }
-uint32_t amiga_lingue_crc_base(void) { return AMIGA_IMAGE_CRC32; }
-int amiga_lingue_crc_valido(uint32_t crc) { return crc == AMIGA_IMAGE_CRC32; }
+size_t amiga_lingue_lung_base(void) { return g_amiga_codice->lunghezza; }
+uint32_t amiga_lingue_crc_base(void) { return g_amiga_codice->crc_immagine; }
+int amiga_lingue_crc_valido(uint32_t crc) { return crc == g_amiga_codice->crc_immagine; }
 
 int amiga_lingue_immagine(const uint8_t *base, int lingua, uint8_t *chip, size_t n_chip,
                           char *errore, size_t n_errore) {
     (void)lingua;
-    if (n_chip != AMIGA_IMAGE_LUNGHEZZA) {
+    if (n_chip != g_amiga_codice->lunghezza) {
         snprintf(errore, n_errore, "immagine di %u byte, attese %u", (unsigned)n_chip,
-                 (unsigned)AMIGA_IMAGE_LUNGHEZZA);
+                 (unsigned)g_amiga_codice->lunghezza);
         return 0;
     }
     memcpy(chip, base, n_chip);

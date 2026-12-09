@@ -166,3 +166,62 @@ nelle prove, `ZOOL_CAMBIA_FORMATO=q1,q2` lo inverte a quei quadri.  16:9 = 416 p
   (1,2 MB), intro CDXL `introham.xl` col lettore `cdgsxl`, musica sulle tracce audio 2-12.
 Da fare: inizio e fine dei livelli, sprite con HSTART oltre $1FF, altri mondi/boss/bonus, versioni ECS e CD32.
 Anche: DIWSTRT a meta' schermo e' solo una maschera: "push fire to start" lampeggia giusta.
+
+## Tutte le versioni: ECS, AGA, CD32 (dal 09/12/2026)
+Scelte dell'utente: recomp complete di tutte e tre, **un solo eseguibile** che riconosce la versione dal file
+(IPF = AGA, ADF = ECS, cue/bin = CD32).  Commit e3a06ee = tutto il lavoro AGA fino ai savestate.
+**Impianto multi-versione (fatto, non committato)**: CMake `zool_codice(v immagine toml immediati scoperte)` genera il
+C di ogni versione in build/cmake/generato_<v>, lo compila in una libreria (con amigarecomp/runner/amiga_codice_versione.c)
+e ne rinomina tutti i simboli `<v>_...` (tools/rinomina_simboli.cmake, llvm-nm + llvm-objcopy --redefine-syms).
+Il runner (amiga_codice.h/.c, codici_versioni.c generato) sceglie la versione: dal disco (`amiga_disco_versione(crc)`
+in game/zool_dischi.c) o dal CRC di un'immagine pronta; `call_by_address`/`game_dispatch_table_size` passano alla
+versione scelta.  Il livello del gioco e' unico: zool_spec.c passa a game/zool_ecs.c se `zool_ecs()`.
+Immediati automodificanti per versione: game/immediati_<v>.txt (variabile AMIGARECOMP_IMMEDIATI al ricompilatore).
+Funzioni scoperte: game/funzioni_scoperte.toml (AGA), funzioni_scoperte_ecs.toml.  AGA identico a prima (memoria uguale).
+**ECS** (game/zool_ecs.c, game_ecs.toml, immediati_ecs.txt): immagine da game/zool_ecs_immagine.c (anche tools/ecs_immagine,
+build/ecs_mem.bin, CRC nel C): bootblock e caricatore rifatti in C, i due decompressori con Musashi, poi i ritocchi che
+$800 fa al gioco ($72DA bra, $5850 rts, $5908 jmp $84C) e la protezione ($7328 nop): ingresso $1002.  All'avvio: COP1LC
+= $703A0 (la lista del caricatore: senza, il copper parte da 0 e scrive spazzatura anche in INTENA), DMA/interrupt
+spenti, ExecBase finta con 1 MB di chip (con 512 KB il gioco scrive sopra la directory a $70000).  Disco: $876 (D1
+settori dal settore D0; ogni traccia originale da $1800 = 12 settori dell'ADF) copia da g_zool_tracce; $8BA2 = il
+disco chiesto ($8ABC).  VBlank: jsr automodificato $ACDA (hook $14CC0).  Addi/subi/cmpi: $B63C, $1ADDA, $1ADE8, $1C712.
+Prove: `ZoolRecomp.exe ../ecs_mem.bin` con `ZOOL_ECS_ADF=<cartella degli ADF>`; fuoco a 300, 800, 1400, 2000, 2800,
+3100... (titolo, disco 2, Get Ready).  Arriva a titolo, record, demo e partita.  `tools/trova_indirizzi.py aga.bin altra.bin
+indirizzi` ritrova gli indirizzi AGA.  AMIGA_LOG_INTENA=1 (runner): ogni scrittura di INTENA.
+**Da fare ECS**: in partita cielo rosso, niente barra in alto, scie degli oggetti (la demo invece e' giusta): lista
+copper/barra e altro codice automodificante da trovare (ZOOL_SMC, confronto con l'AGA); poi 16:9, salto, oggetti a 50,
+musica, trucchi per firma.  Poi il CD32 (tools/cd32_immagine.py; lowlevel/dos/graphics/nonvolatile/cd.device da emulare).
+**Launcher, scelta della versione**: il menu "Versione" e' l'elenco dei dischi del launcher (GameInfo.discs): una voce per
+versione compilata (g_amiga_codici) con il primo disco trovato di quella versione (`amiga_disco_cerca_versione`); "Gioca"
+avvia quel file e il runner riconosce la versione dal CRC.  Si preseleziona la versione di `disco` in impostazioni.ini.
+File accettati *.ipf e *.adf.  Nel sottomodulo recomp-ui (fork, da committare): GameInfo.disc_selection_label ("Version")
+e disc_browse_no_number in fondo alla struttura, il menu anche sui sistemi a CRC (non solo con la verifica dei CD).
+Prove del launcher da build/<cartella> (cosi' ../../Dischi_Originali trova i dischi): LNG_TEST_HIDDEN=1
+AMIGA_SOLO_LAUNCHER=1 LNG_SCRIPT="wait:30;click:216,543;wait:10;click:150,619;shot:x.png;click:970,818;quit".
+**CD32** (game/zool_cd32.c, zool_cd32_disco.c, game_cd32.toml): il CD si riconosce dal CRC del .cue (CC517093) o, se
+diverso, dall'eseguibile `zool` (41398958) letto dalla traccia 1 (ISO9660).  Immagine = `zool` rilocato a $20000 in 2 MB
+(tools/cd32_immagine.c, build/cd32_mem.bin, CRC 1C847948).  Sistema operativo finto: basi exec $3000, lowlevel $4000,
+dos $5000, graphics $6000, nonvolatile $7000 con la tabella dei salti vuota; le chiamate arrivano a al_miss
+(dispatch_override) -> zool_cd32_sistema.  Livello 3 = gestore finto $9800 (chiama le routine di AddVBlankInt, RTE).
+dos legge i file dal CD; WaitTOF = amiga_glue_salta_al_quadro; ElapsedTime dal tempo emulato (con 0 il gioco crede di
+essere NTSC e mostra l'avviso).  cd.device: CD_PLAYTRACK (37, io_Offset traccia, io_Length quante) suona il file
+della traccia dal .cue nel mixer (g_amiga_audio_extra, 44,1 -> 48 kHz); CheckIO "non finito" finche' suona, AbortIO
+la ferma, CD_PAUSE (40).  Joypad (ReadJoyPort, letto dal VBlank $2AB6C): verde = fuoco ($204EE), rosso = salto ($204F0),
+Play = pausa ($204EF); azioni del runner Fuoco/Salto/Opzioni (g_amiga_azione, amiga_ingressi.h); il Salto non fa "su".
+Il jsr automodificato del VBlank: $2ABD4, operando $2ABD6, aggancio $3538C (senza, "Prepare yourself" non finisce).
+Prove: `ZoolRecomp.exe ../cd32_mem.bin` con ZOOL_CD32_CUE=<.cue>, ZOOL_LOG_OS=1, ZOOL_INTERPRETA=1 (le chiamate al sistema
+restano in C); fuoco a 350, 700, 1100, 1600, 1700: titolo, Prepare yourself, Get ready, partita.  AMIGA_WAV per la musica.
+Codice automodificante del CD32: quasi tutto tolto da chi l'ha fatto (la larghezza della mappa si legge dalla memoria,
+`divu.w $3B364`: le istruzioni vecchie restano dopo un rts come contenitori, e le scritture "dentro i lea" vanno li').
+Restano, come nell'AGA: jsr del VBlank ($2ABD4), finestra degli oggetti ($3B30A/$3B318, agganci $3B30E/$3B31C), limite
+della mappa ($3CC56, aggancio $3CC60), movea.l #tabella $3BD7E (immediati_cd32.txt).  Trovati con ZOOL_SMC (istruzioni.bin
+dai commenti di generato_cd32) e con la ricerca delle scritture dentro gli immediati.  Verifica: nativo = interprete
+(ZOOL_INTERPRETA=1) dal quadro 1000 al 2400, salvo la pila e $25B04 (A7 salvato all'avvio).
+Record: nonvolatile GetCopyNV/StoreNV su cd32_zool_highscores.nv accanto all'eseguibile (260 byte da $228D8);
+il caricamento provato, il salvataggio no.
+Intro CDXL (zool_cd32.c, intro_cdxl, prima del gioco come `cdgsxl introham.xl xlspeed 150 ham`): 400 blocchi da 24584
+byte (intestazione PAN 32, tavolozza 32 = 16 colori, 6 piani 224x140 contigui, 1000 byte di audio 8 bit mono); 12,5
+fotogrammi/s = 4 quadri ciascuno, audio a 12500 Hz nel mixer.  Mostrata dall'hardware emulato: lista copper HAM6 a $1BF000,
+piani 320x256 a $1C0000 con il fotogramma al centro.  Il fuoco la interrompe (e non arriva al gioco); ZOOL_SENZA_INTRO=1.
+Da fare CD32: 16:9, oggetti a 50, trucchi.
+Ricorda all'utente: le modifiche del sottomodulo recomp-ui (launcher_binds.c, menu delle versioni) vanno committate nel suo fork.

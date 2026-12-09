@@ -41,9 +41,20 @@ add_custom_command(
 set(INTERPRETE_SOURCES game/zool_musashi.c "${MUSASHI_DIR}/m68kcpu.c" "${MUSASHI_GEN}/m68kops.c"
                        "${MUSASHI_DIR}/softfloat/softfloat.c")
 
-# Un eseguibile: nome, immagine, cartella del C generato, nome del file immagine accanto
-# all'eseguibile
-function(zool_eseguibile NOME IMMAGINE GEN_DIR FILE_IMMAGINE)
+# --- il C generato, una libreria per versione del gioco ------------------------
+# Ogni versione (AGA dai floppy IPF, ECS dagli ADF, CD32) ha la sua immagine, il suo game_<v>.toml
+# e i suoi immediati automodificanti (game/immediati_<v>.txt).  Il C generato va in una libreria
+# con tutti i simboli rinominati <v>_... (tools/rinomina_simboli.cmake): le versioni convivono
+# nello stesso eseguibile e il runner sceglie quella del disco (amigarecomp/runner/amiga_codice.h).
+find_program(ZOOL_NM llvm-nm REQUIRED)
+find_program(ZOOL_OBJCOPY llvm-objcopy REQUIRED)
+set(ZOOL_INCLUDE_GIOCO
+    "${MUSASHI_DIR}" "${MUSASHI_GEN}"
+    "${CMAKE_SOURCE_DIR}/amigarecomp/runner" "${CMAKE_SOURCE_DIR}/amigarecomp/runner/include"
+    "${CMAKE_SOURCE_DIR}/game" "${CMAKE_SOURCE_DIR}/build")
+
+function(zool_codice V IMMAGINE TOML IMMEDIATI SCOPERTE)
+    set(GEN_DIR "${CMAKE_BINARY_DIR}/generato_${V}")
     set(GEN_FILES "${GEN_DIR}/zool_decls.h" "${GEN_DIR}/zool_dispatch.c"
                   "${GEN_DIR}/zool_layout.c" "${GEN_DIR}/zool_cycles.c")
     # N. di "part" da tenere allineato a GENESIS_SPLIT_PART_COUNT del ricompilatore
@@ -58,77 +69,148 @@ function(zool_eseguibile NOME IMMAGINE GEN_DIR FILE_IMMAGINE)
     file(RELATIVE_PATH GEN_DIR_REL "${CMAKE_SOURCE_DIR}/game" "${GEN_DIR}")
     add_custom_command(
         OUTPUT ${GEN_FILES}
-        COMMAND AmigaRecomp "${IMMAGINE_REL}" --game game.toml --output-dir "${GEN_DIR_REL}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${GEN_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E env "AMIGARECOMP_IMMEDIATI=${CMAKE_SOURCE_DIR}/game/${IMMEDIATI}"
+                $<TARGET_FILE:AmigaRecomp> "${IMMAGINE_REL}" --game "${TOML}" --output-dir "${GEN_DIR_REL}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/game"
-        DEPENDS AmigaRecomp "${IMMAGINE}" "${CMAKE_SOURCE_DIR}/game/game.toml"
-                "${CMAKE_SOURCE_DIR}/game/funzioni_scoperte.toml"
-        COMMENT "AmigaRecomp: 68000 -> C (${NOME})"
+        DEPENDS AmigaRecomp "${IMMAGINE}" "${CMAKE_SOURCE_DIR}/game/${TOML}"
+                "${CMAKE_SOURCE_DIR}/game/${IMMEDIATI}" "${CMAKE_SOURCE_DIR}/game/${SCOPERTE}"
+        COMMENT "AmigaRecomp: 68000 -> C (${V})"
         VERBATIM)
     add_custom_command(
         OUTPUT "${GEN_DIR}/immagine_crc.h"
         COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tools/crc_immagine.py"
                 "${IMMAGINE}" "${GEN_DIR}/immagine_crc.h"
         DEPENDS "${IMMAGINE}" "${CMAKE_SOURCE_DIR}/tools/crc_immagine.py"
-        COMMENT "CRC dell'immagine (${NOME})"
+        COMMENT "CRC dell'immagine (${V})"
         VERBATIM)
-    list(APPEND GEN_FILES "${GEN_DIR}/immagine_crc.h")
 
-    add_executable(${NOME}
-        amigarecomp/runner/amiga_glue.c
-        amigarecomp/runner/amiga_hw.c
-        amigarecomp/runner/amiga_cia.c
-        amigarecomp/runner/amiga_debug.c
-        amigarecomp/runner/amiga_crash.c
-        amigarecomp/runner/amiga_paula.c
-        amigarecomp/runner/amiga_video_gl.c
-        amigarecomp/runner/amiga_ingressi.c
-        amigarecomp/runner/amiga_console.c
-        amigarecomp/runner/amiga_menu.c
-        amigarecomp/runner/amiga_stato.c
-        game/zool.rc
-        game/zool_spec.c
-        game/zool_debug.c
-        game/zool_kit.c
-        game/zool_dischi.c
-        game/zool_trucchi.c
-        game/zool_scritta.c
-        game/zool_musica.c
-        ${GEN_FILES}
-        ${INTERPRETE_SOURCES})
-    target_compile_definitions(${NOME} PRIVATE "AMIGA_IMMAGINE_FILE=\"${FILE_IMMAGINE}\"")
-    target_include_directories(${NOME} PRIVATE
-        "${MUSASHI_DIR}"
-        "${MUSASHI_GEN}"
-        amigarecomp/runner
-        amigarecomp/runner/include
-        game
-        "${GEN_DIR}"
-        "${CMAKE_SOURCE_DIR}/build"
-        external/recomp-ui/src
-        "${ZOOL_SDL2_DIR}/include")
-    target_link_directories(${NOME} PRIVATE "${ZOOL_SDL2_DIR}/lib/x64")
-    target_link_libraries(${NOME} PRIVATE SDL2 opengl32)
-    if(MINGW OR CMAKE_C_COMPILER_ID STREQUAL "Clang")
-        target_link_options(${NOME} PRIVATE -static-libstdc++ -static-libgcc
-                            "-Wl,-Bstatic" -lc++ -lunwind "-Wl,-Bdynamic"
-                            $<$<CONFIG:Release>:-s>)
-    endif()
+    add_library(codice_${V} STATIC ${GEN_FILES} "${GEN_DIR}/immagine_crc.h"
+                amigarecomp/runner/amiga_codice_versione.c)
+    target_compile_definitions(codice_${V} PRIVATE "AMIGA_CODICE_NOME=\"${V}\"")
+    target_include_directories(codice_${V} PRIVATE ${ZOOL_INCLUDE_GIOCO} "${GEN_DIR}")
     # il gioco deve girare in tempo reale anche nelle build di sviluppo
     set_source_files_properties(${GEN_FILES} PROPERTIES COMPILE_OPTIONS "-w;-O1")
-    add_custom_command(TARGET ${NOME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${ZOOL_SDL2_DIR}/lib/x64/SDL2.dll" "$<TARGET_FILE_DIR:${NOME}>")
-    # l'eseguibile carica l'immagine che gli sta accanto
-    add_custom_target(${NOME}_immagine ALL
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${IMMAGINE}" "$<TARGET_FILE_DIR:${NOME}>/${FILE_IMMAGINE}"
-        DEPENDS ${NOME}
-        COMMENT "immagine della memoria accanto all'eseguibile (${NOME})")
+
+    set(USCITA "${CMAKE_BINARY_DIR}/libcodice_${V}_rinominata.a")
+    add_custom_command(
+        OUTPUT "${USCITA}"
+        COMMAND ${CMAKE_COMMAND} "-DNM=${ZOOL_NM}" "-DOBJCOPY=${ZOOL_OBJCOPY}"
+                "-DENTRATA=$<TARGET_FILE:codice_${V}>" "-DUSCITA=${USCITA}" "-DPREFISSO=${V}_"
+                -P "${CMAKE_SOURCE_DIR}/tools/rinomina_simboli.cmake"
+        DEPENDS codice_${V} "${CMAKE_SOURCE_DIR}/tools/rinomina_simboli.cmake"
+        COMMENT "simboli della versione ${V} con il prefisso ${V}_"
+        VERBATIM)
+    add_custom_target(codice_${V}_rinominato DEPENDS "${USCITA}")
+    set_property(GLOBAL APPEND PROPERTY ZOOL_VERSIONI ${V})
 endfunction()
+
+zool_codice(aga "${ZOOL_IMAGE}" game.toml immediati_aga.txt funzioni_scoperte.toml)
+
+# La versione ECS ("Zool 1 (Gremlin) A.adf"): l'immagine la fa tools/ecs_immagine dall'ADF, con lo stesso
+# codice che usa l'eseguibile (game/zool_ecs_immagine.c).  Senza l'ADF la versione non c'e'.
+set(ZOOL_ECS_ADF "${CMAKE_SOURCE_DIR}/Dischi_Originali/Zool 1 (Gremlin) A.adf" CACHE FILEPATH
+    "Il disco A della versione ECS (ADF)")
+if(EXISTS "${ZOOL_ECS_ADF}")
+    add_executable(ecs_immagine tools/ecs_immagine.c game/zool_ecs_immagine.c
+                   "${MUSASHI_DIR}/m68kcpu.c" "${MUSASHI_GEN}/m68kops.c" "${MUSASHI_DIR}/softfloat/softfloat.c")
+    target_include_directories(ecs_immagine PRIVATE "${MUSASHI_DIR}" "${MUSASHI_GEN}")
+    target_compile_options(ecs_immagine PRIVATE -w)
+    set(ZOOL_ECS_IMAGE "${CMAKE_SOURCE_DIR}/build/ecs_mem.bin")
+    add_custom_command(
+        OUTPUT "${ZOOL_ECS_IMAGE}"
+        COMMAND ecs_immagine "${ZOOL_ECS_ADF}" "${ZOOL_ECS_IMAGE}"
+        DEPENDS ecs_immagine "${ZOOL_ECS_ADF}"
+        COMMENT "immagine ECS dall'ADF"
+        VERBATIM)
+    zool_codice(ecs "${ZOOL_ECS_IMAGE}" game_ecs.toml immediati_ecs.txt funzioni_scoperte_ecs.toml)
+else()
+    message(STATUS "Senza ${ZOOL_ECS_ADF}: niente versione ECS")
+endif()
+
+# La versione CD32 (il .cue del CD europeo e le sue tracce): l'immagine la fa tools/cd32_immagine dalla
+# traccia dati (game/zool_cd32_disco.c).  Senza il CD la versione non c'e'.
+set(ZOOL_CD32_CUE "${CMAKE_SOURCE_DIR}/Dischi_Originali/Zool - Ninja of the Nth Dimension (Europe).cue" CACHE FILEPATH
+    "Il .cue della versione CD32")
+if(EXISTS "${ZOOL_CD32_CUE}")
+    add_executable(cd32_immagine tools/cd32_immagine.c game/zool_cd32_disco.c)
+    target_compile_options(cd32_immagine PRIVATE -w)
+    set(ZOOL_CD32_IMAGE "${CMAKE_SOURCE_DIR}/build/cd32_mem.bin")
+    add_custom_command(
+        OUTPUT "${ZOOL_CD32_IMAGE}"
+        COMMAND cd32_immagine "${ZOOL_CD32_CUE}" "${ZOOL_CD32_IMAGE}"
+        DEPENDS cd32_immagine "${ZOOL_CD32_CUE}"
+        COMMENT "immagine CD32 dal CD"
+        VERBATIM)
+    zool_codice(cd32 "${ZOOL_CD32_IMAGE}" game_cd32.toml immediati_cd32.txt funzioni_scoperte_cd32.toml)
+else()
+    message(STATUS "Senza ${ZOOL_CD32_CUE}: niente versione CD32")
+endif()
+
+# l'elenco delle versioni compilate, per il runner
+get_property(ZOOL_VERSIONI GLOBAL PROPERTY ZOOL_VERSIONI)
+set(CODICI_C "/* generato da CMakeLists.txt: le versioni del gioco in questo eseguibile */\n#include \"amiga_codice.h\"\n")
+set(CODICI_ELENCO "")
+foreach(v ${ZOOL_VERSIONI})
+    string(APPEND CODICI_C "extern const amiga_codice_t ${v}_amiga_codice;\n")
+    string(APPEND CODICI_ELENCO "&${v}_amiga_codice, ")
+endforeach()
+string(APPEND CODICI_C "const amiga_codice_t *const g_amiga_codici[] = { ${CODICI_ELENCO}0 };\n")
+file(WRITE "${CMAKE_BINARY_DIR}/codici_versioni.c.nuovo" "${CODICI_C}")
+configure_file("${CMAKE_BINARY_DIR}/codici_versioni.c.nuovo" "${CMAKE_BINARY_DIR}/codici_versioni.c" COPYONLY)
+
+add_executable(ZoolRecomp
+    amigarecomp/runner/amiga_glue.c
+    amigarecomp/runner/amiga_hw.c
+    amigarecomp/runner/amiga_cia.c
+    amigarecomp/runner/amiga_debug.c
+    amigarecomp/runner/amiga_crash.c
+    amigarecomp/runner/amiga_paula.c
+    amigarecomp/runner/amiga_video_gl.c
+    amigarecomp/runner/amiga_ingressi.c
+    amigarecomp/runner/amiga_console.c
+    amigarecomp/runner/amiga_menu.c
+    amigarecomp/runner/amiga_stato.c
+    amigarecomp/runner/amiga_codice.c
+    "${CMAKE_BINARY_DIR}/codici_versioni.c"
+    game/zool.rc
+    game/zool_spec.c
+    game/zool_debug.c
+    game/zool_kit.c
+    game/zool_dischi.c
+    game/zool_ecs_immagine.c
+    game/zool_ecs.c
+    game/zool_cd32.c
+    game/zool_cd32_disco.c
+    game/zool_trucchi.c
+    game/zool_scritta.c
+    game/zool_musica.c
+    ${INTERPRETE_SOURCES})
+target_include_directories(ZoolRecomp PRIVATE ${ZOOL_INCLUDE_GIOCO}
+    external/recomp-ui/src "${ZOOL_SDL2_DIR}/include")
+target_link_directories(ZoolRecomp PRIVATE "${ZOOL_SDL2_DIR}/lib/x64")
+foreach(v ${ZOOL_VERSIONI})
+    add_dependencies(ZoolRecomp codice_${v}_rinominato)
+    target_link_libraries(ZoolRecomp PRIVATE "${CMAKE_BINARY_DIR}/libcodice_${v}_rinominata.a")
+endforeach()
+target_link_libraries(ZoolRecomp PRIVATE SDL2 opengl32)
+if(MINGW OR CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    target_link_options(ZoolRecomp PRIVATE -static-libstdc++ -static-libgcc
+                        "-Wl,-Bstatic" -lc++ -lunwind "-Wl,-Bdynamic"
+                        $<$<CONFIG:Release>:-s>)
+endif()
+add_custom_command(TARGET ZoolRecomp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${ZOOL_SDL2_DIR}/lib/x64/SDL2.dll" "$<TARGET_FILE_DIR:ZoolRecomp>")
+# le prove partono anche da un'immagine gia' pronta accanto all'eseguibile (zool_mem.bin: AGA)
+add_custom_target(ZoolRecomp_immagine ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${ZOOL_IMAGE}" "$<TARGET_FILE_DIR:ZoolRecomp>/zool_mem.bin"
+    DEPENDS ZoolRecomp
+    COMMENT "immagine della memoria accanto all'eseguibile")
 
 set_source_files_properties(amigarecomp/runner/amiga_hw.c amigarecomp/runner/amiga_glue.c
     PROPERTIES COMPILE_OPTIONS "-O2")
-zool_eseguibile(ZoolRecomp "${ZOOL_IMAGE}" "${CMAKE_BINARY_DIR}/generated" "zool_mem.bin")
 
 # Il launcher recomp-ui (sottomodulo external/recomp-ui, ramo amiga): scelta dei dischi,
 # formato 4:3/16:9, comandi, video e audio.  game/zool_profilo.h prende il posto di

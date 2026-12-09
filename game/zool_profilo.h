@@ -48,7 +48,7 @@ static const char* const kAmigaScreenKinds[] = {
     ((int)(sizeof(kAmigaScreenKinds) / sizeof(kAmigaScreenKinds[0])))
 
 // ---- game file-picker filter ----------------------------------------------------
-static const char* const kAmigaRomPatterns[] = { "*.ipf" };
+static const char* const kAmigaRomPatterns[] = { "*.ipf", "*.adf", "*.cue" };
 #define LNG_AMIGA_ROM_PATTERN_COUNT \
     ((int)(sizeof(kAmigaRomPatterns) / sizeof(kAmigaRomPatterns[0])))
 
@@ -82,7 +82,7 @@ static const SystemProfile kSystemProfileAmiga = {
     /* screen_kind_names */ kAmigaScreenKinds,
     /* screen_kind_count */ LNG_AMIGA_SCREEN_KIND_COUNT,
     /* rom_filter        */ { kAmigaRomPatterns, LNG_AMIGA_ROM_PATTERN_COUNT,
-                              "The 2 original floppies (.ipf)" },
+                              "The original disks (.ipf AGA, .adf ECS, .cue CD32)" },
     /* renderer_labels   */ NULL,
     /* hide_audio_freq   */ 0,
     /* brand             */ "brand_amiga.tga",

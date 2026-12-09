@@ -200,3 +200,41 @@ modo per un 16:9 "vero".  Pezzi, in ordine:
 
 Rischi: altre costanti di larghezza sparse (cercarle con il disassemblato e con le prove in modo largo),
 codice automodificante gia' noto da riscrivere anche in modo largo, livelli speciali (bonus, boss).
+
+## Altre versioni (09/12): ECS e CD32
+
+### ECS: "Zool 1 (Gremlin) A/B.adf"
+Versione rimasterizzata (non i dischi originali): bootblock con trackdisk (`DoIO`, io_Command lasciato
+dal Kickstart = CMD_READ) carica 4 pezzi: `$1600` da `$200` a `$50000`, `$1800` da `$3000` a `$51600`,
+`$600` da `$DB000` a `$52E00`, `$4C00` da `$D4E00` a `$60000`; `jsr $60000` e `jmp $50000`.
+I pezzi sono eseguibili AmigaDOS caricati crudi (`$3F3` in testa: le prime istruzioni sono `ori.b` innocue)
+con un decompressore davanti.  `$60000`: Forbid, OpenLibrary, CloseLibrary, Permit.  `$50000` scompatta in
+`$40000`: un'intro col blitter, che esce con due clic del mouse entro 10 quadri (`$40304`, contatore
+`-$7192(A5)`).  Poi copia un caricatore a `$800` e a `$70000` ed entra in supervisore (trap #0).
+Caricatore `$70000`: `$70650` legge la traccia D0 (`$1800` byte, l'ordine dell'ADF) in A0, `$70278` aspetta
+il VBlank (livello 3 scrive `$7FFFF`), `$7051C` scompatta.  Tracce `$5B-$5E` -> `$52000`, `$91` -> `$40000`,
+poi `$5F` e altre 41 -> `$1000`, scompatta, `jmp $800`.  A `$800` un caricatore di file (D0 = numero < `$92`,
+tabella da 12 byte a `$60000`).  Strumento: tools/ecs_avvio.c (Musashi, exec finto, tracce dall'ADF; il
+drive risponde pronto e sulla traccia 0; due clic per l'intro): arriva a `$800` dopo ~18 milioni di
+istruzioni, memoria in build/ecs/ecs_mem.bin (usa solo i 512 KB di chip, niente slow).
+A `$800` il gioco viene ritoccato: `$72DA` = `bra`, `$5850` = `rts`, `$5908` = `jmp $84C` (il caricatore dei
+file del gioco va su quello nuovo), poi `jmp $CE` -> `jmp $1002`: lo stesso ingresso dell'AGA.
+`$876`: legge D1 settori dal settore D0 in A0 (MFM, sync `$4489`, 11 settori per traccia); `$828` = file
+D0 (< `$92`) * 12 settori.  Nel runner: aggancio a `$876` che copia dall'ADF (come `$521C` nell'AGA).
+Meta' dei blocchi del codice AGA si ritrova nell'ECS, quasi tutti spostati di `-$B46`.
+Compilare lo strumento: clang -O2 -w tools/ecs_avvio.c external/musashi/m68kcpu.c
+build/cmake/musashi/m68kops.c external/musashi/softfloat/softfloat.c -Iexternal/musashi -Ibuild/cmake/musashi
+
+### CD32: bin/cue (traccia 1 ISO9660 MODE1/2352, tracce 2-12 audio)
+startup-sequence: setpatch, `loader`, `cdgsxl introham.xl` (intro CDXL HAM), `loader1`, `zool`.
+`zool`: un solo hunk CODE in chip da `$12FF14` byte, 7990 rilocazioni verso se stesso
+(tools/cd32_immagine.py lo riloca a `$20000` in 2 MB: CRC `1C847948`).  Librerie: lowlevel, dos,
+graphics, nonvolatile; cd.device (le tracce audio "TRACK ... 02-12").  File dal CD (.CHM, .MOD, .MGL,
+.SAM).  Avvio a `$25C34`: copia `$92F4` long da `$4EB24` a (base allineata a 64 KB) + `$90000`.
+Meta' dei blocchi da 32 byte del codice AGA ($1000-$55B5C) si ritrova nel CD32, quasi tutti spostati di
+`+$1DBE0` (il resto cambia per gli indirizzi assoluti): stesso motore, agganci da ritrovare per firma.
+
+### Un eseguibile con piu' versioni
+Il codice generato di ogni versione ha gli stessi nomi (`func_XXXXXX`, dispatch, `g_game_spec`):
+`llvm-objcopy --redefine-syms` sugli oggetti di una versione (provato) li rinomina con un prefisso,
+lasciando i simboli del runner (g_cpu, m68k_read...) condivisi.

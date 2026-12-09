@@ -1,0 +1,147 @@
+/* zool_ecs.c — la versione ECS ("Zool 1 (Gremlin) A/B.adf"): avvio, agganci, lavoro di ogni quadro.
+ * game/zool_spec.c passa qui quando la versione scelta e' "ecs" (amigarecomp/runner/amiga_codice.h).
+ *
+ * La memoria e' quella del salto a $1002 (game/zool_ecs_immagine.c), con i ritocchi che il caricatore
+ * nuovo fa al gioco ($72DA, $5850, $5908 -> $84C).  Il disco: $876 legge D1 settori dal settore D0
+ * in A0 (MFM dal drive della parola $A92) e restituisce in D0 i byte letti o -1; qui si copiano
+ * dall'ADF (g_zool_tracce, 160 tracce da $1800 = 1760 settori). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "genesis_runtime.h"
+#include "amiga_hw.h"
+#include "amiga_codice.h"
+
+extern uint8_t *g_zool_tracce[3];
+extern int g_amiga_aga;
+
+#define ECS_EXECBASE 0xC00u          /* ExecBase finta (libera nella memoria dell'ECS) */
+#define ECS_SETTORI  1760u
+
+int zool_ecs(void) { return g_amiga_codice && !strcmp(g_amiga_codice->nome, "ecs"); }
+
+static int s_log = -1;
+static int s_disco = 1;              /* il disco nel drive: lo cambia il port quando il gioco lo chiede */
+
+/* $8BA2: "c'e' il disco N?" con N = la cifra in $8ABC ('1' o '2'), come $88A8 nell'AGA: il disco giusto
+ * lo mette il port */
+static void cerca_disco(void) {
+    int n = m68k_read8(0x8ABCu) - '0';
+    if ((n == 1 || n == 2) && n != s_disco) {
+        if (s_log < 0) s_log = getenv("ZOOL_LOG_DISCO") != NULL;
+        if (s_log) fprintf(stderr, "[ecs disco] il gioco vuole il disco %d\n", n);
+        s_disco = n;
+    }
+}
+
+/* $876: D0 settore, D1 quanti, A0 destinazione (A1 lavoro); D0 = byte letti o -1 */
+static int leggi_settori(void) {
+    uint32_t primo = g_cpu.D[0], n = g_cpu.D[1], a0 = g_cpu.A[0] & 0xFFFFFFu;
+    int drive = m68k_read16(0xA92u);
+    int disco = s_disco;
+    if (s_log < 0) s_log = getenv("ZOOL_LOG_DISCO") != NULL;
+    if (s_log)
+        fprintf(stderr, "[ecs disco] settori %u+%u -> $%06X (drive %d) rit $%06X\n", primo, n, a0, drive,
+                (uint32_t)m68k_read32(g_cpu.A[7]) & 0xFFFFFFu);
+    const uint8_t *adf = g_zool_tracce[disco];
+    if (!adf || primo + n > ECS_SETTORI) {
+        g_cpu.D[0] = 0xFFFFFFFFu;
+    } else {
+        for (uint32_t i = 0; i < n * 512u; i++) m68k_write8(a0 + i, adf[primo * 512u + i]);
+        g_cpu.D[0] = n * 512u;
+    }
+    /* tst.l D0 */
+    g_cpu.SR &= ~0x0Fu;
+    if (!g_cpu.D[0]) g_cpu.SR |= 4u;
+    if (g_cpu.D[0] >> 31) g_cpu.SR |= 8u;
+    return 1;                                     /* rts */
+}
+
+void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x);
+
+/* il jsr del VBlank a $ACDA (AGA $AED2) chiama la routine scritta dal gioco nel suo operando ($ACDC):
+ * l'aggancio sta all'ingresso della destinazione dell'immagine, $14CC0, un rts condiviso; si devia
+ * solo la chiamata che torna a $ACE0 */
+static int lavoro_del_quadro(void) {
+    if ((m68k_read32(g_cpu.A[7]) & 0xFFFFFFu) != 0xACE0u) return 0;
+    uint32_t vero = m68k_read32(0xACDCu) & 0xFFFFFFu;
+    if (vero == 0x14CC0u) return 0;
+    call_by_address(vero);
+    return 1;
+}
+
+/* Gli immediati di addi/subi/cmpi riscritti dal gioco, corretti all'istruzione dopo (come nell'AGA,
+ * game/zool_spec.c): la larghezza dei blit degli oggetti ($B638 addi.w #3,D0), la finestra degli
+ * oggetti vicini alla telecamera ($1ADD6 addi.w #$64,D1, $1ADE4 subi.w #$C8,D1) e il limite della
+ * mappa ($1C708 cmpi.l #n,$2106, seguito da bpl).  Le costanti compilate sono quelle dell'immagine. */
+int zool_ecs_istruzione(uint32_t pc) {
+    switch (pc) {
+    case 0x000876u: return leggi_settori();
+    case 0x008BA2u: cerca_disco(); return 0;
+    case 0x014CC0u: return lavoro_del_quadro();
+    case 0x00B63Cu:
+        g_cpu.D[0] = (g_cpu.D[0] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[0] - 3u + m68k_read16(0xB63Au));
+        return 0;
+    case 0x01ADDAu:
+        g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[1] - 0x64u + m68k_read16(0x1ADD8u));
+        return 0;
+    case 0x01ADE8u: {
+        uint16_t prima = (uint16_t)(g_cpu.D[1] + 0xC8u), n = m68k_read16(0x1ADE6u);
+        g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(prima - n);
+        flag_sub(prima, n, 16, 1);
+        return 0;
+    }
+    case 0x01C712u:
+        flag_sub(m68k_read32(0x2106u), m68k_read32(0x1C70Au), 32, 0);
+        return 0;
+    }
+    return 0;
+}
+
+void zool_ecs_quadro(uint64_t quadro) { (void)quadro; }
+
+/* le prove partono da build/ecs_mem.bin: gli ADF li prende da ZOOL_ECS_ADF (cartella) */
+static void adf_per_le_prove(void) {
+    const char *c = getenv("ZOOL_ECS_ADF");
+    for (int k = 1; k <= 2 && c; k++) {
+        if (g_zool_tracce[k]) continue;
+        char p[600];
+        snprintf(p, sizeof p, "%s/Zool 1 (Gremlin) %c.adf", c, 'A' + k - 1);
+        FILE *f = fopen(p, "rb");
+        if (!f) { fprintf(stderr, "[zool ecs] non trovo %s\n", p); continue; }
+        g_zool_tracce[k] = malloc(901120u);
+        if (fread(g_zool_tracce[k], 1, 901120u, f) != 901120u) { free(g_zool_tracce[k]); g_zool_tracce[k] = NULL; }
+        fclose(f);
+    }
+}
+
+void zool_ecs_avvia(void) {
+    adf_per_le_prove();
+    g_amiga_aga = 0;                              /* A500: OCS/ECS */
+    /* ExecBase finta: MaxLocMem = 1 MB di chip (Zool ECS vuole 1 MB: con 512 KB il gioco mette i suoi
+     * buffer sopra la directory del disco a $70000), MaxExtMem = 0 */
+    m68k_write32(4, ECS_EXECBASE);
+    m68k_write32(ECS_EXECBASE + 0x3E, 0x100000u);
+    m68k_write32(ECS_EXECBASE + 0x4E, 0);
+    /* come li lascia il caricatore saltato (a $70000, prima di jmp $800): la sua lista copper ($703A0) e
+     * DMA e interrupt spenti.  Senza la lista, quando il gioco accende il copper questo partirebbe da 0
+     * e scriverebbe spazzatura nei registri (anche INTENA) */
+    m68k_write32(0xDFF080u, 0x703A0u);
+    m68k_write16(0xDFF096u, 0x7FFF);
+    m68k_write16(0xDFF09Au, 0x7FFF);
+    m68k_write16(0xDFF09Cu, 0x7FFF);
+    g_cpu.A[7] = 0x7FFFEu;
+    g_cpu.SR = 0x2700;
+    /* ZOOL_INTERPRETA=1: tutto con Musashi (stesso hardware), per capire se un errore e' del C tradotto */
+    if (getenv("ZOOL_INTERPRETA")) {
+        extern int g_zool_interprete_puro;
+        extern void (*g_amiga_esegui)(uint32_t pc);
+        void zool_interpreta_fino_al_ritorno(uint32_t pc);
+        g_zool_interprete_puro = 1;
+        g_amiga_esegui = zool_interpreta_fino_al_ritorno;
+        g_cpu.A[7] = 0x7FFF0u; m68k_write32(g_cpu.A[7], 0);
+        zool_interpreta_fino_al_ritorno(0x1002u);
+    } else
+        call_by_address(0x1002u);
+    fprintf(stderr, "[zool ecs] il gioco e' tornato da $1002\n");
+}

@@ -1,0 +1,14 @@
+# Zool ECS ("Zool 1 (Gremlin) A/B.adf"): immediati riscritti dal gioco (codice automodificante), gli
+# stessi di game/immediati_aga.txt ritrovati con tools/trova_indirizzi.py.  La larghezza della mappa la
+# scrive $F190-$F1D2 (AGA $E92A-$E96C).
+
+007408   divu.w #W,D0   ($F196; AGA $6CF4)
+01AE34   divu.w #W,D0   ($F1A6; AGA $1ABF2)
+01B276   mulu.w #W/2,D2 ($F1AC; AGA $1B044)
+01B2B4   mulu.w #W/2,D0 ($F1B2; AGA $1B082)
+01CF1E   mulu.w #W,D2   ($F1D2; AGA $1CC72)
+00FF66   adda.l #W/2*12,A4 ($F190; AGA $F9C8)
+01C8E2   adda.l #W*21,A6 ($F1BE; AGA $1C67E)
+00620A   adda.w #n,A3   (AGA $5B2C)
+01B81A   movea.l #tabella,A0 (AGA $1B5E8)
+00BA1E   move.w #n,BLTSIZE (AGA $BC62)

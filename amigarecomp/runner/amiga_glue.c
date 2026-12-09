@@ -30,7 +30,7 @@
 #include "amiga_ingressi.h"
 #include "amiga_disco.h"
 #include "amiga_lingue.h"
-#include "immagine_crc.h"     /* AMIGA_IMAGE_CRC32 / AMIGA_IMAGE_LUNGHEZZA */
+#include "amiga_codice.h"     /* le versioni del gioco: CRC e lunghezza delle immagini */
 #ifndef AMIGA_IMMAGINE_FILE
 #define AMIGA_IMMAGINE_FILE "zool_mem.bin"   /* l'immagine accanto all'eseguibile (CMake) */
 #endif
@@ -959,7 +959,7 @@ void amiga_glue_stato_dati(amiga_stato_t *s) {
     AMIGA_STATO_VAR(s, g_audio_cycle_counter);
     AMIGA_STATO_VAR(s, s_quadro_saltato);
     AMIGA_STATO_VAR(s, s_rte_pending);
-    AMIGA_STATO_VAR(s, g_split_sp_popped);
+    amiga_stato_blocco(s, g_amiga_codice->split_sp_popped, sizeof *g_amiga_codice->split_sp_popped);
     if (s->carica) s_prossimo_quadro = 0;       /* il ritmo riparte da adesso */
 }
 
@@ -988,32 +988,34 @@ static int carica_gioco(const char *file, int lingua, char *err, size_t ne) {
     fclose(f);
     if (!letto) { free(d); snprintf(err, ne, "Non riesco a leggere %s.", file); return 0; }
     uint32_t crc = amiga_crc32(d, (size_t)n);
-    /* la dimensione dell'immagine la dichiara il gioco: su Amiga non esiste
-     * un "1 MB di chip" fisso, dipende da quanta memoria il gioco usa
-     * (F1GP arriva a $116BF4: chip 512K piu' 1 MB di fast) */
-    /* la lunghezza la dichiara l'immagine da cui nasce il C generato
-     * (immagine_crc.h): cosi' il port e' autonomo e non dipende dalle
-     * costanti di un altro progetto */
-    size_t lb = (size_t)AMIGA_IMAGE_LUNGHEZZA;
-    g_amiga_mem = calloc(1, lb + 16);
-    g_amiga_mem_size = lb;
-    if (amiga_disco_tipo(crc)) {
+    /* un disco del gioco (IPF dell'AGA, ADF dell'ECS...): la versione la dice il disco, e la memoria
+     * la costruisce il gioco (amiga_disco_base) */
+    const char *versione = amiga_disco_versione(crc);
+    if (versione) {
         free(d);
-        uint8_t *base = malloc(lb);
-        int ok = amiga_disco_base(file, base, lb, amiga_lingue_crc_base(), err, ne) &&
+        if (!amiga_codice_per_nome(versione)) {
+            snprintf(err, ne, "Questo eseguibile non ha la versione %s del gioco.", versione);
+            return 0;
+        }
+        size_t lb = g_amiga_codice->lunghezza;
+        g_amiga_mem = calloc(1, lb + 16);
+        g_amiga_mem_size = lb;
+        uint8_t *base = calloc(1, lb + 16);
+        int ok = amiga_disco_base(file, base, lb, g_amiga_codice->crc_immagine, err, ne) &&
                  amiga_lingue_immagine(base, lingua, g_amiga_mem, lb, err, ne);
         free(base);
         return ok;
     }
-    /* il C generato ha dentro costanti prese dall'immagine (indirizzi delle
-     * tabelle, operandi patchati): con un'immagine diversa il gioco sbaglierebbe
-     * in silenzio, quindi solo quelle di questa versione */
-    if (n != (long)lb || !amiga_lingue_crc_valido(crc)) {
+    /* un'immagine gia' pronta (le prove): il C generato ha dentro costanti prese dall'immagine
+     * (indirizzi delle tabelle, operandi patchati), quindi solo quella di una delle versioni */
+    if (!amiga_codice_per_crc(crc) || n != (long)g_amiga_codice->lunghezza) {
         free(d);
-        snprintf(err, ne, "%s non e' un'immagine di questa versione (CRC %08X, %ld byte, attesi %u).\n"
-                 "Rigenerala con game/prepara_immagine.py.", file, crc, n, (unsigned)lb);
+        snprintf(err, ne, "%s non e' un'immagine di una versione di questo eseguibile (CRC %08X, %ld byte).\n"
+                 "Rigenerala con game/prepara_immagine.py.", file, crc, n);
         return 0;
     }
+    g_amiga_mem = calloc(1, (size_t)n + 16);
+    g_amiga_mem_size = (uint32_t)n;
     memcpy(g_amiga_mem, d, (size_t)n);
     free(d);
     return 1;
@@ -1142,43 +1144,58 @@ int main(int argc, char **argv) {
         memset(&gi, 0, sizeof gi);
         launcher_profile_apply("amiga", &gi);
         gi.default_settings = &predef;
-        /* si accettano solo i floppy originali, dal CRC.  La cartella: quella del floppy
-         * scelto l'ultima volta, o una di quelle solite */
-        static char dischi[AMIGA_DISCHI][512];
+        /* La versione del gioco (AGA, ECS... quelle compilate, amiga_codice.h): il menu "Version" del
+         * launcher (il suo elenco dei dischi, GameInfo.discs), una voce per versione con il primo disco
+         * trovato di quella versione; "Gioca" avvia quel file e il runner riconosce la versione dal CRC.
+         * Si accettano solo i dischi conosciuti.  Le cartelle: quella del disco scelto l'ultima volta,
+         * o una di quelle solite. */
         static const char *const cartelle[] = { "Dischi_Originali/", "../../Dischi_Originali/", "originali/", "" };
         char cartella_scelta[512];
         snprintf(cartella_scelta, sizeof cartella_scelta, "%s", imp.disco);
         char *barra = strrchr(cartella_scelta, '/'), *barra2 = strrchr(cartella_scelta, '\\');
         if (barra2 && (!barra || barra2 > barra)) barra = barra2;
-        if (barra) { barra[1] = 0; amiga_disco_cerca(cartella_scelta, dischi); }
-        for (int i = 0; i < 4; i++) amiga_disco_cerca(cartelle[i], dischi);
-        static RecompLauncherCDisc roster[AMIGA_DISCHI];
-        static const char *const nomi_dischi[AMIGA_DISCHI] = { "Disk 1", "Disk 2" };
-        static const char *const nomi_file[AMIGA_DISCHI] = { "Zool_AGA_Disk1.ipf", "Zool_AGA_Disk2.ipf" };
-        /* i CRC accettati: tutti gli IPF conosciuti (due uscite SPS per disco) */
-        static uint32_t altri_crc[8];
-        int n_crc = 0;
-        for (uint32_t c, i = 1; (c = amiga_disco_crc((int)i)) != 0 && n_crc < 8; i++) altri_crc[n_crc++] = c;
-        for (int i = 0; i < AMIGA_DISCHI; i++) {
-            roster[i].number = i + 1;
-            roster[i].label = nomi_dischi[i];
-            roster[i].path = dischi[i][0] ? dischi[i] : nomi_file[i];
-        }
-        gi.discs = roster;
-        gi.num_discs = AMIGA_DISCHI;
+        if (barra) barra[1] = 0; else cartella_scelta[0] = 0;
+        static const struct { const char *nome, *etichetta, *file; } versioni[] = {
+            { "aga", "AGA - A1200 (floppy .ipf)", "Zool_AGA_Disk1.ipf" },
+            { "ecs", "ECS - A500 (floppy .adf)", "Zool 1 (Gremlin) A.adf" },
+            { "cd32", "CD32 (.cue)", "Zool - Ninja of the Nth Dimension (Europe).cue" },
+        };
+        static RecompLauncherCDisc roster[8];
+        static char dischi[8][AMIGA_DISCHI][512];
+        int n_versioni = 0;
+        const char *versione_prima = imp.disco[0] ? amiga_disco_versione_file(imp.disco) : NULL;
         io.disc_index = 1;
+        for (int c = 0; g_amiga_codici[c] && n_versioni < 8; c++)
+            for (unsigned v = 0; v < sizeof versioni / sizeof versioni[0]; v++) {
+                if (strcmp(versioni[v].nome, g_amiga_codici[c]->nome)) continue;
+                if (cartella_scelta[0]) amiga_disco_cerca_versione(cartella_scelta, versioni[v].nome, dischi[n_versioni]);
+                for (int i = 0; i < 4; i++) amiga_disco_cerca_versione(cartelle[i], versioni[v].nome, dischi[n_versioni]);
+                roster[n_versioni].number = n_versioni + 1;
+                roster[n_versioni].label = versioni[v].etichetta;
+                roster[n_versioni].path = dischi[n_versioni][0][0] ? dischi[n_versioni][0] : versioni[v].file;
+                if (versione_prima && !strcmp(versione_prima, versioni[v].nome)) io.disc_index = n_versioni + 1;
+                n_versioni++;
+            }
+        gi.discs = roster;
+        gi.num_discs = n_versioni;
+        gi.disc_selection_label = "Version";
+        gi.disc_browse_no_number = 1;
+        /* i CRC accettati: tutti i dischi conosciuti (IPF delle due uscite SPS, ADF) */
+        static uint32_t altri_crc[16];
+        int n_crc = 0;
+        for (uint32_t c, i = 1; (c = amiga_disco_crc((int)i)) != 0 && n_crc < 16; i++) altri_crc[n_crc++] = c;
         gi.expected_crc = amiga_disco_crc(0);
         gi.has_expected_crc = 1;
         gi.accepted_crcs = altri_crc;
         gi.num_accepted_crcs = n_crc;
         gi.rom_noun = "Disk";
-        static const char *const schemi[] = { "*.ipf" };
+        static const char *const schemi[] = { "*.ipf", "*.adf", "*.cue" };
         gi.rom_patterns = schemi;
-        gi.num_rom_patterns = 1;
-        gi.rom_filter_desc = "The 2 original floppies (.ipf)";
+        gi.num_rom_patterns = 3;
+        gi.rom_filter_desc = "The original disks (.ipf AGA, .adf ECS, .cue CD32)";
         gi.widescreen_supported = 1;
         gi.has_vsync = 1;
-        file = dischi[0][0] ? dischi[0] : nomi_file[0];
+        file = roster[io.disc_index - 1].path;
         gi.region = "PAL";
         static const char *const lingue[] = { "Italiano", "English" };
         gi.language_labels = lingue;
@@ -1211,7 +1228,8 @@ int main(int argc, char **argv) {
             "Deletes impostazioni.ini and puts back this launcher's settings.",
             "Cancella impostazioni.ini e rimette le impostazioni di questo launcher.",
             "All settings restored to their defaults.", "Tutte le impostazioni sono tornate come all'inizio.",
-            "The 2 original floppies (.ipf)", "I 2 floppy originali (.ipf)",
+            "The original disks (.ipf AGA, .adf ECS, .cue CD32)", "I dischi originali (.ipf AGA, .adf ECS, .cue CD32)",
+            "Version", "Versione",
             "Input source", "Comandi da modificare",
             "Smooth pixels", "Pixel morbidi",
             "Keyboard and gamepad always work together: pick the controls here. "
@@ -1223,23 +1241,23 @@ int main(int argc, char **argv) {
             "Opzioni (Spazio, o Select del joypad) apre le impostazioni del gioco dal titolo. "
             "Lo stick sinistro vale anche come joystick.",
             "Disk", "Disco",
-            "Zool - Gremlin Graphics (1992). AGA version (A1200), from the original floppies, "
-            "with a real 16:9 screen as an option.\n"
+            "Zool - Gremlin Graphics (1992). The AGA (A1200) and ECS (A500) versions, from your own "
+            "floppy images: pick one under Version. A real 16:9 screen as an option (AGA).\n"
             "PC port by static recompilation: SirL0LL0, with Claude.\n"
-            "The game's files are not included: they are read from your own floppy images.",
-            "Zool - Gremlin Graphics (1992). Versione AGA (A1200), dai floppy originali, "
-            "con lo schermo 16:9 vero a scelta.\n"
+            "The game's files are not included: they are read from your own disk images.",
+            "Zool - Gremlin Graphics (1992). Le versioni AGA (A1200) ed ECS (A500), dalle tue immagini "
+            "dei floppy: si sceglie in Versione. Lo schermo 16:9 vero a scelta (AGA).\n"
             "Versione per PC per ricompilazione statica: SirL0LL0, con Claude.\n"
-            "I file del gioco non sono inclusi: si leggono dalle tue immagini dei floppy.",
+            "I file del gioco non sono inclusi: si leggono dalle tue immagini dei dischi.",
             NULL,
         };
         gi.host_text_lang = "it";
         gi.host_text = testi_it;
         gi.credits_text =
-            "Zool - Gremlin Graphics (1992). AGA version (A1200), from the original floppies, "
-            "with a real 16:9 screen as an option.\n"
+            "Zool - Gremlin Graphics (1992). The AGA (A1200) and ECS (A500) versions, from your own "
+            "floppy images: pick one under Version. A real 16:9 screen as an option (AGA).\n"
             "PC port by static recompilation: SirL0LL0, with Claude.\n"
-            "The game's files are not included: they are read from your own floppy images.";
+            "The game's files are not included: they are read from your own disk images.";
         /* forma del pixel: PAL o NTSC (come su un monitor 4:3) o quadrata */
         static const char *const aspetti[AMIGA_ASPETTI] = { "PAL (4:3)", "NTSC (4:3)", "Square pixels" };
         gi.aspect_labels = aspetti;

@@ -144,7 +144,7 @@ static int lavoro_del_quadro(void) {
 #define FINESTRA_X2 0xC8u
 
 /* i flag di una sottrazione dst - src (come sub/cmp: con_x = 1 anche X) */
-static void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x) {
+void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x) {   /* anche per game/zool_ecs.c */
     uint32_t m = bit == 32 ? 0xFFFFFFFFu : (1u << bit) - 1u, s = 1u << (bit - 1);
     dst &= m; src &= m;
     uint32_t r = (dst - src) & m;
@@ -629,7 +629,22 @@ static int agganci_largo(uint32_t pc) {
     return 0;
 }
 
+/* la versione ECS: game/zool_ecs.c */
+int zool_ecs(void);
+int zool_ecs_istruzione(uint32_t pc);
+void zool_ecs_quadro(uint64_t quadro);
+void zool_ecs_avvia(void);
+
+/* la versione CD32: game/zool_cd32.c */
+int zool_cd32(void);
+int zool_cd32_istruzione(uint32_t pc);
+void zool_cd32_quadro(uint64_t quadro);
+void zool_cd32_avvia(void);
+int zool_cd32_sistema(uint32_t addr);
+
 static int prima_istruzione(uint32_t pc) {
+    if (zool_ecs()) return zool_ecs_istruzione(pc);
+    if (zool_cd32()) return zool_cd32_istruzione(pc);
     if (agganci_largo(pc)) return 1;
     if (s_senza_smc < 0) s_senza_smc = getenv("ZOOL_SENZA_SMC") != NULL;
     if (s_senza_smc && (pc == 0xB82Cu || pc == 0x1AB98u || pc == 0x1ABA6u || pc == 0x1C4E2u)) return 0;
@@ -698,6 +713,7 @@ static int registra_miss(uint32_t a) {
 
 static int al_miss(uint32_t addr) {
     addr &= 0xFFFFFFu;
+    if (zool_cd32() && zool_cd32_sistema(addr)) return 1;     /* le librerie finte del CD32 */
     if (registra_miss(addr))
         fprintf(stderr, "[miss $%06X] quadro %llu, ritorno $%06X, D0=%08X A0=%06X\n", addr,
                 (unsigned long long)g_os_quadri, (uint32_t)m68k_read32(g_cpu.A[7]) & 0xFFFFFFu,
@@ -720,6 +736,8 @@ uint16_t amiga_hw_registro(uint32_t off);
 /* ZOOL_COPPER=quadro: a quel quadro la lista copper attiva (COP1LC) decodificata e i
  * registri video, su stderr */
 static void dopo_il_quadro(uint64_t quadro) {
+    if (zool_ecs()) { zool_ecs_quadro(quadro); return; }
+    if (zool_cd32()) { zool_cd32_quadro(quadro); return; }
     stato_formato();
     if (zool_in_gioco()) stato_zool();
     zool_trucchi_quadro(zool_in_gioco());
@@ -783,6 +801,8 @@ static void prepara_smc(void) {
 /* ------------------------------------------------------------ avvio */
 
 static void avvia_gioco(void) {
+    if (zool_ecs()) { prepara_smc(); zool_ecs_avvia(); return; }
+    if (zool_cd32()) { prepara_smc(); zool_cd32_avvia(); return; }
     s_trk[1] = leggi_trk(1);
     s_trk[2] = leggi_trk(2);
     prepara_smc();

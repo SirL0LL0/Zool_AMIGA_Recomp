@@ -1,0 +1,51 @@
+# Zool AGA: immediati riscritti dal gioco (codice automodificante).  Per le istruzioni a questi
+# indirizzi il C generato legge l'immediato dalla memoria a ogni esecuzione (src/salti_calcolati.h).
+# Un indirizzo esadecimale per riga; il resto della riga e' un commento.
+
+# la larghezza della mappa (scritta da $E930-$E96C all'avvio del livello) e altri
+006CF4   divu.w #W,D0   (W = larghezza della mappa, $E930)
+01ABF2   divu.w #W,D0   ($E940)
+01B044   mulu.w #W/2,D2 ($E946)
+01B082   mulu.w #W/2,D0 ($E94C)
+01CC72   mulu.w #W,D2   ($E96C)
+00F9C8   adda.l #W/2*12,A4 ($E92A)
+01C67E   adda.l #W*21,A6 ($E958)
+005B2C   adda.w #n,A3   ($CF9E)
+01B5E8   movea.l #tabella,A0 ($1C298, $1C2AC)
+00BC62   move.w #n,BLTSIZE ($BBB0)
+
+# schermo largo (16:9 a scelta mentre si gioca): le costanti della larghezza delle righe,
+# scritte da game/zool_spec.c (tabella LARGO) quando si cambia schermo
+01C75C   mulu.w #$B0
+01C878   mulu.w #$B0
+01C9CA   mulu.w #$B0
+00B7AA   mulu.w #$B0
+00B7C4   mulu.w #$B0
+00B7DC   mulu.w #$B0
+01C9DE   addi.l: piani
+01C9F0   addi.l: piani
+01CA02   addi.l: piani
+01CC24   addi.l: piani
+01CC30   addi.l: piani
+01CC3C   addi.l: piani
+01C776   BLTDMOD dei tile
+01C89E   BLTDMOD dei tile
+00B6B4   ritaglio
+00B5BC   ritaglio
+00B5C4   ritaglio
+00B5F2   ritaglio
+00B5FA   ritaglio
+00B682   ritaglio
+00B68A   ritaglio
+00B63A   ritaglio
+00B644   ritaglio
+00B654   ritaglio
+00B65E   ritaglio
+00BAE2   oggetti
+00BAF0   oggetti
+00B814   oggetti
+00B9D8   oggetti
+01206E   attivazione
+012076   attivazione
+012084   attivazione
+01208C   attivazione

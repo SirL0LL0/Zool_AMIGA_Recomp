@@ -11,6 +11,12 @@ uint32_t amiga_crc32(const uint8_t *p, size_t n);
 
 /* dal CRC32 dell'intero file: il numero del floppy (1-2), 0 sconosciuto */
 int amiga_disco_tipo(uint32_t crc_file);
+/* dal CRC32 dell'intero file: la versione del gioco ("aga", "ecs"...), NULL se non e' un disco */
+const char *amiga_disco_versione(uint32_t crc_file);
+/* la versione di un file (NULL se non e' un disco conosciuto o non si legge) */
+const char *amiga_disco_versione_file(const char *percorso);
+/* come amiga_disco_cerca, ma solo i dischi di quella versione */
+int amiga_disco_cerca_versione(const char *cartella, const char *versione, char percorsi[AMIGA_DISCHI][512]);
 /* i CRC conosciuti, dall'indice 0 (il disco 1); 0 dopo l'ultimo */
 uint32_t amiga_disco_crc(int indice);
 

@@ -18,12 +18,24 @@
 #include "m68k.h"
 #include "genesis_runtime.h"
 #include "amiga_debug.h"
+#include "amiga_codice.h"
 
 /* --- il codice nuovo ----------------------------------------------------- */
 extern uint64_t g_os_quadri;
 int g_zool_interprete_puro;                 /* niente ritorni al nativo: per le prove */
-#define SCOPERTE "../../game/funzioni_scoperte.toml"   /* da build/cmake */
-#define SCOPERTE_QUI "funzioni_scoperte.toml"          /* senza i sorgenti accanto */
+/* game/funzioni_scoperte.toml (AGA) o game/funzioni_scoperte_<versione>.toml: da build/cmake, o accanto
+ * all'eseguibile senza i sorgenti */
+static void file_scoperte(char *b, size_t n, int qui) {
+    const char *v = g_amiga_codice ? g_amiga_codice->nome : "aga";
+    /* i sorgenti: game/ risalendo da build/cmake o da una sua sottocartella */
+    static const char *const su[] = { "../../game/", "../../../game/" };
+    for (int i = 0; i < 2 && !qui; i++) {
+        snprintf(b, n, "%sfunzioni_scoperte%s%s.toml", su[i], strcmp(v, "aga") ? "_" : "", strcmp(v, "aga") ? v : "");
+        FILE *f = fopen(b, "rb");
+        if (f) { fclose(f); return; }
+    }
+    snprintf(b, n, "funzioni_scoperte%s%s.toml", strcmp(v, "aga") ? "_" : "", strcmp(v, "aga") ? v : "");
+}
 
 /* Aggiunge l'indirizzo prima della `]` finale, riscrivendo il file: resta sempre un
  * TOML valido anche se il gioco si ferma subito dopo.  funzione = 0: un salto calcolato,
@@ -34,14 +46,17 @@ void zool_scoperta(uint32_t pc, int funzione) {
     static uint8_t visti[0x1000000 / 8];
     if (pc & 1 || pc >= 0x1000000u || visti[pc >> 3] >> (pc & 7) & 1) return;
     visti[pc >> 3] |= (uint8_t)(1u << (pc & 7));
-    int programma = pc >= 0x1000u && pc < 0x56000u;   /* il gioco: $1000-$55B5C */
+    /* il programma: AGA $1000-$55B5C, ECS $800-$7FFFF */
+    int ecs = g_amiga_codice && !strcmp(g_amiga_codice->nome, "ecs");
+    int programma = ecs ? pc >= 0x800u && pc < 0x80000u : pc >= 0x1000u && pc < 0x56000u;
     fprintf(stderr, "[nuovo] %s $%06X, ritorno $%06X\n", funzione ? "funzione" : "salto", pc,
             (uint32_t)m68k_read32(g_cpu.A[7]) & 0xFFFFFFu);
     amiga_esame("[nuovo] %s $%06X%s", funzione ? "funzione" : "salto", pc, programma ? "" : " fuori dal programma");
     if (!programma) return;                  /* un puntatore sbagliato non e' codice */
-    const char *nome = SCOPERTE;
+    char nome[300];
+    file_scoperte(nome, sizeof nome, 0);
     FILE *f = fopen(nome, "rb");
-    if (!f) { nome = SCOPERTE_QUI; f = fopen(nome, "rb"); }
+    if (!f) { file_scoperte(nome, sizeof nome, 1); f = fopen(nome, "rb"); }
     static char testo[1 << 18];
     size_t n = 0;
     if (f) { n = fread(testo, 1, sizeof testo - 1, f); fclose(f); }
@@ -143,13 +158,19 @@ static int ingresso(uint32_t pc) {
 void zool_stampa_interprete(void) {
     uint64_t tot = 0;
     for (int i = 0; i < s_n_ingressi; i++) tot += s_ingressi[i].istruzioni;
-    fprintf(stderr, "[interprete] %d ingressi, %llu istruzioni\n", s_n_ingressi, (unsigned long long)tot);
+    fprintf(stderr, "[interprete] %d ingressi, %llu istruzioni, ultimo PC $%06X\n", s_n_ingressi,
+            (unsigned long long)tot, s_pronto ? m68k_get_reg(NULL, M68K_REG_PPC) & 0xFFFFFFu : 0);
     for (int i = 0; i < s_n_ingressi; i++)
         fprintf(stderr, "[interprete] $%06X: %llu volte, %llu istruzioni\n", s_ingressi[i].pc,
                 (unsigned long long)s_ingressi[i].volte, (unsigned long long)s_ingressi[i].istruzioni);
 }
 
+int zool_cd32(void);
+int zool_cd32_sistema(uint32_t addr);
+
 void zool_interpreta_fino_al_ritorno(uint32_t pc) {
+    /* CD32: il sistema operativo finto (librerie, gestore del livello 3) non e' codice */
+    if (zool_cd32() && zool_cd32_sistema(pc)) return;
     int voce = ingresso(pc & 0xFFFFFFu);
     s_ingressi[voce].volte++;
     g_dstat.interpretate++;
@@ -193,7 +214,8 @@ void zool_interpreta_fino_al_ritorno(uint32_t pc) {
         }
         m68k_set_reg(g_cpu.SR & 0x2000u ? M68K_REG_USP : M68K_REG_ISP, g_cpu.A[7]);
         g_cycle_accumulator += (uint32_t)m68k_execute(1);
-        if (chiamata && !g_zool_interprete_puro) {
+        if (chiamata && (!g_zool_interprete_puro ||
+                         (zool_cd32() && (m68k_get_reg(NULL, M68K_REG_PC) & 0xFFFFFFu) < 0x10000u))) {
             fuori();
             uint32_t dove = g_cpu.PC & 0xFFFFFFu;
             {

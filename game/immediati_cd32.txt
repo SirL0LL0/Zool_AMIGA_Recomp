@@ -1,0 +1,4 @@
+# Zool CD32: immediati riscritti dal gioco (codice automodificante), da ritrovare con tools/trova_indirizzi.py
+# dagli stessi dell'AGA (game/immediati_aga.txt).
+
+03BD7E   movea.l #tabella,A0 (scritto da $3CA16, $3CA2A; AGA $1B5E8)

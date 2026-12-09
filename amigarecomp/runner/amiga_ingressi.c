@@ -24,6 +24,7 @@ static int s_resto_x, s_resto_y;
 int g_amiga_pad_analogico;
 int (*g_amiga_filtro_salto)(int premuto, int su, int *orizzontale);
 int (*g_amiga_in_gioco)(void);
+int g_amiga_azione[AZ_NUMERO];           /* le azioni premute nell'ultimo quadro (CD32: i pulsanti del joypad) */
 int g_amiga_nel_menu;
 static int s_zona;
 
@@ -135,6 +136,7 @@ void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita) {
             amiga_hw_tasto((uint8_t)s_codice_amiga[i], !giu[i]);
         s_era_giu[i] = giu[i];
     }
+    for (int i = 0; i < AZ_NUMERO; i++) g_amiga_azione[i] = giu[i];
     /* il salto su un pulsante del joypad: il "su" del joypad (croce e levetta) non salta piu'
      * (si corre senza saltare per sbaglio); quello della tastiera resta */
     int su_pad_spento = s_ass.pad[AZ_SALTO] != 0 && (!g_amiga_in_gioco || g_amiga_in_gioco());

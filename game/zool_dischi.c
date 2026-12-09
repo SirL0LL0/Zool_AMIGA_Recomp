@@ -28,9 +28,12 @@
 /* le tracce decodificate dei due dischi (160 x $1800): le usa game/zool_spec.c */
 uint8_t *g_zool_tracce[3];
 
-static const struct { uint32_t crc; int disco; } s_dischi[] = {
-    { 0x8906A485u, 1 }, { 0x2163A949u, 2 },     /* SPS release 81 */
-    { 0x4F08C516u, 1 }, { 0x62341012u, 2 },     /* SPS release 83: stesse tracce, bit per bit */
+/* i dischi conosciuti: CRC32 del file, numero del disco, versione del gioco (amiga_codice.h) */
+static const struct { uint32_t crc; int disco; const char *versione; } s_dischi[] = {
+    { 0x8906A485u, 1, "aga" }, { 0x2163A949u, 2, "aga" },     /* IPF, SPS release 81 */
+    { 0x4F08C516u, 1, "aga" }, { 0x62341012u, 2, "aga" },     /* IPF, SPS release 83: stesse tracce */
+    { 0x89E1A295u, 1, "ecs" }, { 0xED07F32Au, 2, "ecs" },     /* ADF "Zool 1 (Gremlin) A/B" */
+    { 0xCC517093u, 1, "cd32" },                                  /* il .cue del CD europeo (redump) */
 };
 #define N_DISCHI ((int)(sizeof s_dischi / sizeof s_dischi[0]))
 
@@ -46,6 +49,10 @@ uint32_t amiga_crc32(const uint8_t *p, size_t n) {
 int amiga_disco_tipo(uint32_t crc) {
     for (int i = 0; i < N_DISCHI; i++) if (s_dischi[i].crc == crc) return s_dischi[i].disco;
     return 0;
+}
+const char *amiga_disco_versione(uint32_t crc) {
+    for (int i = 0; i < N_DISCHI; i++) if (s_dischi[i].crc == crc) return s_dischi[i].versione;
+    return NULL;
 }
 uint32_t amiga_disco_crc(int indice) { return indice >= 0 && indice < N_DISCHI ? s_dischi[indice].crc : 0; }
 
@@ -78,30 +85,67 @@ static void cartella_di(const char *file, char *out, size_t n) {
     if (b) b[1] = 0; else out[0] = 0;
 }
 
-/* i dischi di Zool nella cartella: percorsi[0] = disco 1, [1] = disco 2 */
-int amiga_disco_cerca(const char *cartella, char percorsi[AMIGA_DISCHI][512]) {
+/* la versione di un file (NULL se non e' un disco conosciuto) */
+int zool_cd32_riconosci(const char *file);
+static int e_un_cue(const char *p) {
+    size_t n = strlen(p);
+    return n > 4 && (!strcmp(p + n - 4, ".cue") || !strcmp(p + n - 4, ".CUE"));
+}
+const char *amiga_disco_versione_file(const char *p) {
+    size_t n;
+    uint8_t *d = leggi_tutto(p, &n);
+    if (!d) return NULL;
+    const char *v = amiga_disco_versione(amiga_crc32(d, n));
+    free(d);
+    /* un .cue scritto diversamente (altre fine riga): il CD si riconosce dal suo eseguibile */
+    if (!v && e_un_cue(p) && zool_cd32_riconosci(p)) v = "cd32";
+    return v;
+}
+
+/* i dischi della versione `versione` (NULL: quella del primo trovato) nella cartella, IPF e ADF:
+ * percorsi[0] = disco 1, [1] = disco 2 */
+static int cerca(const char *cartella, const char *versione, char percorsi[AMIGA_DISCHI][512]) {
     int trovati = 0;
 #ifdef _WIN32
-    char schema[600];
-    snprintf(schema, sizeof schema, "%s*.ipf", cartella);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(schema, &fd);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    do {
-        char p[600];
-        snprintf(p, sizeof p, "%s%s", cartella, fd.cFileName);
-        size_t n;
-        uint8_t *d = leggi_tutto(p, &n);
-        if (!d) continue;
-        int t = amiga_disco_tipo(amiga_crc32(d, n));
-        free(d);
-        if (t >= 1 && t <= 2 && !percorsi[t - 1][0]) { snprintf(percorsi[t - 1], 512, "%s", p); trovati++; }
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
+    static const char *const tipi[] = { "*.ipf", "*.adf", "*.cue" };
+    for (int k = 0; k < 3; k++) {
+        char schema[600];
+        snprintf(schema, sizeof schema, "%s%s", cartella, tipi[k]);
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA(schema, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            char p[600];
+            snprintf(p, sizeof p, "%s%s", cartella, fd.cFileName);
+            size_t n;
+            uint8_t *d = leggi_tutto(p, &n);
+            if (!d) continue;
+            uint32_t crc = amiga_crc32(d, n);
+            free(d);
+            int t = amiga_disco_tipo(crc);
+            const char *v = amiga_disco_versione(crc);
+            if (!v && e_un_cue(p) && zool_cd32_riconosci(p)) { v = "cd32"; t = 1; }
+            if (!v || (versione && strcmp(v, versione))) continue;
+            /* senza versione chiesta: quella dei dischi gia' trovati */
+            for (int j = 0; j < 2 && !versione; j++)
+                if (percorsi[j][0]) versione = amiga_disco_versione_file(percorsi[j]);
+            if (versione && strcmp(v, versione)) continue;
+            if (t >= 1 && t <= 2 && !percorsi[t - 1][0]) { snprintf(percorsi[t - 1], 512, "%s", p); trovati++; }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
 #else
-    (void)cartella; (void)percorsi;
+    (void)cartella; (void)versione; (void)percorsi;
 #endif
     return trovati;
+}
+
+int amiga_disco_cerca(const char *cartella, char percorsi[AMIGA_DISCHI][512]) {
+    return cerca(cartella, NULL, percorsi);
+}
+
+int amiga_disco_cerca_versione(const char *cartella, const char *versione, char percorsi[AMIGA_DISCHI][512]) {
+    return cerca(cartella, versione, percorsi);
 }
 
 /* ------------------------------------------------------------ IPF */
@@ -320,23 +364,63 @@ static int costruisci(const uint8_t *trk1, uint8_t *mem, size_t lung, char *err,
     return 1;
 }
 
+/* ECS: la memoria la costruisce game/zool_ecs_immagine.c, con Musashi su g_amiga_mem */
+int zool_ecs_immagine(const uint8_t *adf, size_t n, char *errore, size_t n_errore);
+extern uint8_t *g_amiga_mem;
+extern uint32_t g_amiga_mem_size;
+static int costruisci_ecs(const uint8_t *adf, uint8_t *mem, size_t lung, char *err, size_t ne) {
+    if (lung < 0x100000u) { snprintf(err, ne, "immagine ECS di %u byte, serve almeno 1 MB", (unsigned)lung); return 0; }
+    uint8_t *prima = g_amiga_mem;
+    uint32_t prima_n = g_amiga_mem_size;
+    g_amiga_mem = mem;
+    g_amiga_mem_size = (uint32_t)lung;
+    memset(mem, 0, lung);
+    int ok = zool_ecs_immagine(adf, 901120u, err, ne);
+    g_amiga_mem = prima;
+    g_amiga_mem_size = prima_n;
+    return ok;
+}
+
 int amiga_disco_base(const char *file, uint8_t *base, size_t lung, uint32_t crc_atteso,
                      char *errore, size_t n) {
     char cartella[512], percorsi[AMIGA_DISCHI][512];
     memset(percorsi, 0, sizeof percorsi);
     cartella_di(file, cartella, sizeof cartella);
-    amiga_disco_cerca(cartella, percorsi);
+    const char *versione = amiga_disco_versione_file(file);
+    int ecs = versione && !strcmp(versione, "ecs");
+    if (versione && !strcmp(versione, "cd32")) {        /* il CD: un solo "disco", l'eseguibile dalla traccia 1 */
+        int zool_cd32_apri(const char *file);
+        int zool_cd32_immagine(uint8_t *mem, size_t lung, char *errore, size_t n_errore);
+        if (!zool_cd32_apri(file)) { snprintf(errore, n, "Non leggo il CD da %s.", file); return 0; }
+        if (!zool_cd32_immagine(base, lung, errore, n)) return 0;
+        uint32_t crc = amiga_crc32(base, lung);
+        if (crc != crc_atteso) {
+            snprintf(errore, n, "L'immagine fatta dal CD ha CRC %08X, attesa %08X.", crc, crc_atteso);
+            return 0;
+        }
+        return 1;
+    }
+    cerca(cartella, versione, percorsi);
     for (int k = 0; k < 2; k++)
         if (!percorsi[k][0]) {
-            snprintf(errore, n, "Manca il disco %d di Zool (IPF originale) nella cartella di %s.", k + 1, file);
+            snprintf(errore, n, "Manca il disco %d di Zool (%s) nella cartella di %s.", k + 1,
+                     ecs ? "ADF" : "IPF originale", file);
             return 0;
         }
     for (int k = 0; k < 2; k++) {
         free(g_zool_tracce[k + 1]);
-        g_zool_tracce[k + 1] = tracce_ipf(percorsi[k], k + 1, errore, n);
-        if (!g_zool_tracce[k + 1]) return 0;
+        if (ecs) {                                   /* l'ADF e' gia' 160 tracce da $1800 */
+            size_t l = 0;
+            g_zool_tracce[k + 1] = leggi_tutto(percorsi[k], &l);
+            if (g_zool_tracce[k + 1] && l != 901120u) { free(g_zool_tracce[k + 1]); g_zool_tracce[k + 1] = NULL; }
+            if (!g_zool_tracce[k + 1]) { snprintf(errore, n, "Non leggo %s.", percorsi[k]); return 0; }
+        } else {
+            g_zool_tracce[k + 1] = tracce_ipf(percorsi[k], k + 1, errore, n);
+            if (!g_zool_tracce[k + 1]) return 0;
+        }
     }
-    if (!costruisci(g_zool_tracce[1], base, lung, errore, n)) return 0;
+    if (ecs ? !costruisci_ecs(g_zool_tracce[1], base, lung, errore, n)
+            : !costruisci(g_zool_tracce[1], base, lung, errore, n)) return 0;
     uint32_t crc = amiga_crc32(base, lung);
     if (crc != crc_atteso) {
         snprintf(errore, n, "L'immagine fatta dai dischi ha CRC %08X, attesa %08X.", crc, crc_atteso);

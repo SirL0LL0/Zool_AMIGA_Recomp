@@ -233,6 +233,13 @@ static void scrivi_custom(uint32_t off, uint16_t v) {
         return;
     }
     case 0x09A:
+        {   /* AMIGA_LOG_INTENA=1: ogni scrittura, con il ritorno dell'ultima chiamata */
+            static int log = -1;
+            extern uint32_t g_amiga_ultimo_ritorno;
+            if (log < 0) log = getenv("AMIGA_LOG_INTENA") != NULL;
+            if (log) fprintf(stderr, "[intena] q%lu scrive %04X (era %04X) rit $%06X\n", s_quadri, v, s_intena,
+                             g_amiga_ultimo_ritorno);
+        }
         s_intena = (v & 0x8000) ? (uint16_t)(s_intena | (v & 0x7FFF)) : (uint16_t)(s_intena & ~v);
         amiga_interrupt_presto();
         return;

@@ -1,0 +1,45 @@
+# game_cd32.toml - Zool CD32 ("Zool - Ninja of the Nth Dimension (Europe)", bin/cue)
+#
+# L'immagine nasce da game/zool_cd32_disco.c (tools/cd32_immagine.c per la build): l'eseguibile `zool`
+# della traccia dati rilocato a $20000 in 2 MB (vettori SSP $1FF00, PC $20000).  Il sistema operativo
+# (exec, lowlevel, dos, graphics, nonvolatile, cd.device) lo fa finto game/zool_cd32.c.
+
+[game]
+output_prefix = "zool"
+discovery_files = ["funzioni_scoperte_cd32.toml"]
+
+[ram_layout]
+game_mode      = 0x000000
+vint_runcount  = 0x000000
+vint_routine   = 0x000000
+plc_pending    = 0x000000
+initial_ssp    = 0x01FF00
+vbla_stack     = 0x01FF00
+intr_stack     = 0x01FF00
+player_object  = 0x000000
+level_modes    = []
+
+# Agganci (kind = "game_hook", game/zool_cd32.c):
+# il jsr automodificato del VBlank a $2ABD4: l'aggancio all'ingresso della destinazione dell'immagine
+[[widescreen_site]]
+addr = 0x03538C
+kind = "game_hook"
+
+# immediati di addi/subi/cmpi riscritti dal gioco: l'istruzione dopo
+[[widescreen_site]]
+addr = 0x03B30E
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03B31C
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CC60
+kind = "game_hook"
+
+[functions]
+# $20000 l'ingresso (jmp $25C34), $25C34 l'avvio, $2AB6C la routine del VBlank (lowlevel AddVBlankInt)
+extra = [0x020000, 0x025C34, 0x02AB6C,
+         # le routine che il gioco scrive nell'operando del jsr a $2ABD4
+         0x03538C, 0x026BB2, 0x0271D8, 0x0280A6, 0x02B2FA, 0x02DCA0, 0x03046C]
