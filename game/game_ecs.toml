@@ -52,6 +52,19 @@ kind = "game_hook"
 addr = 0x01C712
 kind = "game_hook"
 
+# gli scorrimenti riscritti del disegno degli oggetti: l'istruzione dopo ($B566, $B614, $B67E)
+[[widescreen_site]]
+addr = 0x00B568
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00B616
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00B680
+kind = "game_hook"
+
 [functions]
 # $800 ingresso (il caricatore nuovo), $828/$84C/$876 le sue routine, $1002 il gioco;
 # gestori: privilege violation $6EA2 (AGA $67C4), livello 3 $AC6C (AGA $AE62); $6E94 (AGA $67B6)

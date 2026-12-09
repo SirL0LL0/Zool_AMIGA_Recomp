@@ -12,3 +12,10 @@
 00620A   adda.w #n,A3   (AGA $5B2C)
 01B81A   movea.l #tabella,A0 (AGA $1B5E8)
 00BA1E   move.w #n,BLTSIZE (AGA $BC62)
+01CE28   move.l #$0192xxxx,(A0)+: il colore del cielo, scritto a ogni riga della sfumatura da $1CCE6 (move.w (A3)+,$1CE2C)
+
+# il disegno degli oggetti in due larghezze (2 o 3 parole): $B3E8/$B41E riscrivono moduli e scorrimenti
+00B6E0   move.w #n,BLTAFWM
+00B712   move.w #n,BLTCMOD ($B714: $AA o $AC)
+00B71A   move.w #n,BLTDMOD ($B71C)
+00B7B4   move.w #n,BLTSIZE

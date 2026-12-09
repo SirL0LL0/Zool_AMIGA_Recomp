@@ -94,6 +94,18 @@ int zool_ecs_istruzione(uint32_t pc) {
     case 0x01C712u:
         flag_sub(m68k_read32(0x2106u), m68k_read32(0x1C70Au), 32, 0);
         return 0;
+    /* gli oggetti in due larghezze: $B3E8/$B41E riscrivono gli scorrimenti a $B566 e $B614 (lsl.w #1/#2,D0)
+     * e a $B67E (lsl.w #2/#1,D3).  Il C ha quelli dell'immagine (#1, #1, #2): all'istruzione dopo si
+     * rifa' lo scorrimento giusto (D0: lsl di un bit in piu', i flag li rifa' l'andi.l che segue; D3 e' un
+     * byte appena letto, lsl #2 non perde bit) */
+    case 0x00B568u: case 0x00B616u:
+        if (m68k_read16(pc - 2) == 0xE548)
+            g_cpu.D[0] = (g_cpu.D[0] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[0] << 1);
+        return 0;
+    case 0x00B680u:
+        if (m68k_read16(0xB67Eu) == 0xE34B)
+            g_cpu.D[3] = (g_cpu.D[3] & 0xFFFF0000u) | (uint16_t)((g_cpu.D[3] & 0xFFFFu) >> 1);
+        return 0;
     }
     return 0;
 }

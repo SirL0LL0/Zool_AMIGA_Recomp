@@ -188,9 +188,16 @@ disco chiesto ($8ABC).  VBlank: jsr automodificato $ACDA (hook $14CC0).  Addi/su
 Prove: `ZoolRecomp.exe ../ecs_mem.bin` con `ZOOL_ECS_ADF=<cartella degli ADF>`; fuoco a 300, 800, 1400, 2000, 2800,
 3100... (titolo, disco 2, Get Ready).  Arriva a titolo, record, demo e partita.  `tools/trova_indirizzi.py aga.bin altra.bin
 indirizzi` ritrova gli indirizzi AGA.  AMIGA_LOG_INTENA=1 (runner): ogni scrittura di INTENA.
-**Da fare ECS**: in partita cielo rosso, niente barra in alto, scie degli oggetti (la demo invece e' giusta): lista
-copper/barra e altro codice automodificante da trovare (ZOOL_SMC, confronto con l'AGA); poi 16:9, salto, oggetti a 50,
-musica, trucchi per firma.  Poi il CD32 (tools/cd32_immagine.py; lowlevel/dos/graphics/nonvolatile/cd.device da emulare).
+ECS sistemato (10/12): la protezione col manuale si salta nell'immagine (attesa del fuoco $705E nop, $7062 jmp $732E =
+AGA $6C30): il gioco arriva da solo al titolo.  Barra in alto e in basso, nuvole: sprite "manuali" scritti dal copper
+riga per riga e riusati piu' volte nella stessa riga (runner amiga_hw.c, sprite_registro: DATA arma, CTL spegne, POS
+dopo DATA = una copia).  Cielo: $1CCE6 scrive il colore della sfumatura nell'immediato di $1CE28 (immediati_ecs.txt).
+Oggetti in due larghezze ($B3E8/$B41E): BLTAFWM/BLTCMOD/BLTDMOD/BLTSIZE ($B6E0, $B712, $B71A, $B7B4) tra gli immediati,
+scorrimenti lsl riscritti a $B566/$B614/$B67E (agganci all'istruzione dopo: $B568, $B616, $B680).  Trovati con
+ZOOL_SMC e il confronto delle istruzioni tradotte fra immagine e memoria in partita (AMIGA_DUMP).
+Prove (dall'ADF, con impostazioni.ini e disco=...A.adf): fuoco a 600, 1000, 1400, 1800 -> partita intorno a 2100.
+Da fare ECS: overlay a $D75A caricato dal disco (uguale all'immagine nel livello 1, da verificare negli altri), 16:9, salto,
+oggetti a 50, musica, trucchi.
 **Launcher, scelta della versione**: il menu "Versione" e' l'elenco dei dischi del launcher (GameInfo.discs): una voce per
 versione compilata (g_amiga_codici) con il primo disco trovato di quella versione (`amiga_disco_cerca_versione`); "Gioca"
 avvia quel file e il runner riconosce la versione dal CRC.  Si preseleziona la versione di `disco` in impostazioni.ini.

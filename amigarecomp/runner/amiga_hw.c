@@ -26,6 +26,7 @@ uint64_t g_amiga_letture_vhpos;     /* diagnostica: letture di VHPOSR */
 static uint16_t s_custom[0x100];
 static void scrivi_colore(int n, uint16_t v);
 static void sprite_puntatore(uint32_t reg);
+static void sprite_registro(uint32_t off, uint16_t v);
 extern int g_amiga_aga;
 static uint16_t s_dmacon, s_intena, s_intreq;
 static uint32_t s_quadro[AMIGA_LARGHEZZA * AMIGA_ALTEZZA];
@@ -252,6 +253,7 @@ static void scrivi_custom(uint32_t off, uint16_t v) {
     s_custom[off / 2] = v;
     if (off >= 0x180 && off < 0x1C0) scrivi_colore((int)(off - 0x180) / 2, v);
     else if (off >= 0x120 && off < 0x140) sprite_puntatore(off & ~2u);
+    else if (off >= 0x140 && off < 0x180) sprite_registro(off, v);
 }
 
 static uint16_t joydat(int su, int giu, int sx, int dx) {
@@ -374,13 +376,20 @@ static uint32_t mezza_luce(uint32_t c) { return 0xFF000000u | ((c >> 1) & 0x7F7F
  * CTL), poi DATA/DATB per ogni riga fino a VSTOP, poi le parole di controllo successive
  * (riuso del canale piu' in basso) finche' POS e CTL sono 0.  Si leggono riga per riga
  * mentre il copper va avanti, cosi' contano i puntatori e i colori cambiati a meta' schermo.
- * Un canale dispari con il bit ATTACH (CTL bit 7) si unisce al pari: 15 colori. */
+ * Un canale dispari con il bit ATTACH (CTL bit 7) si unisce al pari: 15 colori.
+ * Sprite "manuali" (senza DMA: Zool ECS fa lo sfondo cosi'): il copper o la CPU scrivono SPRxPOS/CTL/DATA/DATB.
+ * DATA arma il canale, CTL lo spegne; armato, ripete DATA/DATB a HSTART su ogni riga.  Riusato nella
+ * stessa riga (POS di nuovo dopo DATA): ogni coppia POS+DATA e' una copia in un altro punto della riga. */
+#define SPRITE_COPIE 12
 typedef struct {
     uint32_t pt;
     int ha_ctl, fine;
     int vstart, vstop, hstart, attaccato;
     int attivo;                     /* questa riga: dati letti */
     uint16_t a, b;
+    int man, man_dati, man_h, n_copie;              /* manuale: armato, DATA scritto dopo POS, HSTART */
+    uint16_t man_a, man_b;
+    struct { int h; uint16_t a, b; } copie[SPRITE_COPIE];
 } canale_sprite_t;
 static canale_sprite_t s_spr[8];
 
@@ -389,6 +398,31 @@ static void sprite_inizio_quadro(void) {
         memset(&s_spr[n], 0, sizeof s_spr[n]);
         s_spr[n].pt = ((uint32_t)s_custom[(0x120 + n * 4) / 2] << 16 | s_custom[(0x122 + n * 4) / 2]) & 0xFFFFFEu;
     }
+}
+
+/* il copper o la CPU hanno scritto SPRxPOS/CTL/DATA/DATB (sprite manuali) */
+static void sprite_registro(uint32_t off, uint16_t v) {
+    canale_sprite_t *s = &s_spr[(off - 0x140) / 8];
+    switch (off & 7) {
+    case 0:                                          /* POS: la copia di prima resta in questa riga */
+        if (s->man && s->man_dati && s->n_copie < SPRITE_COPIE) {
+            s->copie[s->n_copie].h = s->man_h;
+            s->copie[s->n_copie].a = s->man_a;
+            s->copie[s->n_copie].b = s->man_b;
+            s->n_copie++;
+        }
+        s->man_dati = 0;
+        s->man_h = ((v & 0xFF) << 1) | (s->man_h & 1);
+        break;
+    case 2: s->man_h = (s->man_h & ~1) | (v & 1); s->man = 0; s->man_dati = 0; break;   /* CTL: spento */
+    case 4: s->man_a = v; s->man = 1; s->man_dati = 1; break;                          /* DATA: armato */
+    case 6: s->man_b = v; break;
+    }
+}
+
+/* una nuova riga: le copie della riga prima sono gia' disegnate */
+static void sprite_nuova_riga(void) {
+    for (int n = 0; n < 8; n++) { s_spr[n].n_copie = 0; s_spr[n].man_dati = 0; }
 }
 
 /* il copper o la CPU hanno scritto SPRxPTH/L: il canale riparte da li' */
@@ -477,6 +511,28 @@ static void sprite_disegna(uint32_t *out, int h0, int dbl) {
             }
         }
     }
+    /* gli sprite manuali (non attaccati): le copie della riga e lo stato attuale */
+    for (int n = 7; n >= 0; n--) {
+        canale_sprite_t *s = &s_spr[n];
+        if (s->attivo || (!s->man && !s->n_copie)) continue;
+        int coppia = n / 2;
+        for (int k = 0; k <= s->n_copie; k++) {
+            int h; uint16_t a, b;
+            if (k < s->n_copie) { h = s->copie[k].h; a = s->copie[k].a; b = s->copie[k].b; }
+            else if (s->man) { h = s->man_h; a = s->man_a; b = s->man_b; }
+            else break;
+            for (int i = 0; i < 16; i++) {
+                int x = h + i - h0;
+                if (x < -g_amiga_largo || x >= AMIGA_LARGHEZZA - g_amiga_largo) continue;
+                int c = ((a >> (15 - i)) & 1) | ((b >> (15 - i)) & 1) << 1;
+                if (!c) continue;
+                int strato = s_strato[x];
+                if (strato == 1 && coppia >= (dbl ? pf1p : pf2p)) continue;
+                if (strato == 2 && coppia >= pf2p) continue;
+                out[x] = s_tavolozza[((n & 1) ? base_dispari : base_pari) + coppia * 4 + c] ;
+            }
+        }
+    }
 }
 
 /* ------------------------------------------------------------ bitplane e copper */
@@ -496,6 +552,7 @@ static void disegna(void) {
      * solo da maschera (come sull'hardware: la posizione la decidono fetch e scroll) */
     int v0_rif = -1, h0_rif = 0;
     for (int riga = 0; riga < (int)AMIGA_RIGHE_QUADRO; riga++) {
+        sprite_nuova_riga();
         while (!fermo) {
             if (attesa >= 0) { if (riga < attesa) break; attesa = -1; }
             uint16_t i1 = leggi_mem16(pc), i2 = leggi_mem16(pc + 2);

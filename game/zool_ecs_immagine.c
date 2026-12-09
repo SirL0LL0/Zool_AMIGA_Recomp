@@ -100,6 +100,17 @@ int zool_ecs_immagine(const uint8_t *adf, size_t n, char *errore, size_t n_error
         return 0;
     }
     m68k_write_memory_16(0x7328, 0x4E71);
+    /* la protezione col manuale: prima della domanda il gioco aspetta il fuoco su uno schermo vuoto ($7052-
+     * $705E, bne $7052): si va avanti subito (nell'AGA e' tolta tutta, jmp $6C30 a $6980) */
+    if (m68k_read_memory_16(0x705E) != 0x6600 || m68k_read_memory_16(0x7060) != 0xFFF2) {
+        snprintf(errore, n_errore, "ECS: l'attesa della protezione non e' quella attesa ($705E)");
+        return 0;
+    }
+    m68k_write_memory_16(0x705E, 0x4E71);
+    m68k_write_memory_16(0x7060, 0x4E71);
+    /* e la domanda del codice: come nell'AGA si salta alla fine della protezione ($732E = AGA $6C30) */
+    static const uint8_t fine_protezione[6] = { 0x4E, 0xF9, 0x00, 0x00, 0x73, 0x2E };
+    memcpy(g_amiga_mem + 0x7062, fine_protezione, sizeof fine_protezione);
     /* via la pila e la sentinella; i vettori del port: SSP e PC dell'ingresso ($1002) */
     memset(g_amiga_mem + 0x80000, 0, 0x80000);
     m68k_write_memory_32(0, 0x7FFFE);

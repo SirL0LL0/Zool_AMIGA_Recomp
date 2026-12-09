@@ -24,4 +24,10 @@ extra = [
   0x01CD2C,  # ritorno $01CD0A, quadro 1417
   0x01CE30,  # ritorno $01CD24, quadro 1417
   0x00D75A,  # ritorno $00FD40, quadro 1417
+  0x0060A6,  # ritorno $040000, quadro 299
+  0x019F22,  # ritorno $0077FE, quadro 1850
+  0x004F22,  # ritorno $004A0A, quadro 2426
+  0x004D62,  # ritorno $004A0A, quadro 2462
+  0x004E8A,  # ritorno $004D76, quadro 2462
+  0x004A5C,  # ritorno $004A0A, quadro 3525
 ]
