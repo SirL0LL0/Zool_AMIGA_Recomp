@@ -1,9 +1,5 @@
-/* zool_kit.c - cio' che il runner di F1GP si aspetta e che Zool (per ora) non ha.
- *
- * L'immagine della memoria la prepara game/prepara_immagine.py e sta accanto
- * all'eseguibile (zool_mem.bin): niente lettura dei floppy dentro il programma,
- * niente traduzione, niente esportazione. Quando il port leggera' da solo i due
- * IPF, amiga_disco_* diventeranno veri.
+/* zool_kit.c - cio' che il runner di F1GP si aspetta e che Zool non ha: niente traduzione,
+ * niente esportazione.  I floppy li legge game/zool_dischi.c.
  */
 #include "amiga_lingue.h"
 #include "amiga_esporta.h"
@@ -41,24 +37,6 @@ int amiga_lingue_immagine(const uint8_t *base, int lingua, uint8_t *chip, size_t
 int amiga_esporta(const char *disco, const char *cartella, char *msg, size_t n_msg) {
     (void)disco; (void)cartella;
     snprintf(msg, n_msg, "esportazione Amiga non prevista");
-    return 0;
-}
-
-/* i floppy dentro il programma: non ancora (l'immagine e' pronta) */
-uint32_t amiga_crc32(const uint8_t *p, size_t n) {
-    uint32_t c = 0xFFFFFFFFu;
-    while (n--) {
-        c ^= *p++;
-        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-    }
-    return ~c;
-}
-int amiga_disco_tipo(uint32_t crc_file) { (void)crc_file; return 0; }
-uint32_t amiga_disco_crc(int indice) { (void)indice; return 0; }
-int amiga_disco_cerca(const char *cartella, char percorsi[AMIGA_DISCHI][512]) { (void)cartella; (void)percorsi; return 0; }
-int amiga_disco_base(const char *file, uint8_t *base, size_t lung, uint32_t crc_atteso, char *errore, size_t n) {
-    (void)file; (void)base; (void)lung; (void)crc_atteso;
-    snprintf(errore, n, "lettura dei floppy non ancora fatta: usa zool_mem.bin");
     return 0;
 }
 

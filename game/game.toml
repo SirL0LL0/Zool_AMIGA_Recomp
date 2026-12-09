@@ -61,6 +61,64 @@ kind = "game_hook"
 addr = 0x01C4E2
 kind = "game_hook"
 
+# schermo largo (16:9, a scelta nel menu): le routine del motore dei tile in C (game/zool_spec.c)
+[[widescreen_site]]
+addr = 0x01C614
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C65E
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C6AE
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C6F6
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01CC4A
+kind = "game_hook"
+
+# il giro dell'anello verticale nella lista copper con i puntatori interi ($1CC0E), e il cambio
+# di formato mentre si gioca, all'inizio del disegno degli oggetti ($BA1C)
+[[widescreen_site]]
+addr = 0x01CC0E
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00BA1C
+kind = "game_hook"
+
+# trucchi (game/zool_trucchi.c): la partenza da un altro mondo, dopo che la partita nuova prende il mondo da $67B4 ($6CA4)
+[[widescreen_site]]
+addr = 0x006CAE
+kind = "game_hook"
+
+# musica ed effetti insieme (game/zool_spec.c, game/zool_musica.c): inizio partita e titolo
+[[widescreen_site]]
+addr = 0x008714
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x007CC8
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x009DCC
+kind = "game_hook"
+
+# oggetti a 50 al secondo (game/zool_spec.c): il ciclo di gioco aspetta lo scambio dei buffer
+[[widescreen_site]]
+addr = 0x006DB0
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x006DB6
+kind = "game_hook"
+
 [functions]
 # $1002 ingresso, $67B6 inizio vero, $67C4 gestore della privilege violation ($20),
 # $AE62 gestore del livello 3 (copper/VBlank/blitter)

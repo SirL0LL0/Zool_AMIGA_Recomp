@@ -15,7 +15,7 @@
 #include "amiga_hw.h"
 #include <string.h>
 
-#define CLOCK_AUDIO   3579545.0
+#define CLOCK_AUDIO   3546895.0           /* PAL */
 #define CLOCK_CPU     ((double)AMIGA_CLOCK_CPU)
 
 typedef struct {
@@ -124,9 +124,12 @@ void amiga_paula_dmacon(uint16_t prima, uint16_t dopo) {
     }
 }
 
+void (*g_amiga_audio_extra)(int16_t *buf, int n, int volume);
+
 int amiga_paula_prendi(int16_t **campioni) {
     *campioni = s_buf;
     int n = s_n;
+    if (g_amiga_audio_extra && n) g_amiga_audio_extra(s_buf, n, s_volume);
     s_n = 0;
     return n;
 }
@@ -136,3 +139,12 @@ void amiga_paula_stato(int n, uint32_t *lc, uint16_t *len, uint16_t *per, uint16
     *lc = s_c[n].lc; *len = s_c[n].len; *per = s_c[n].per; *vol = s_c[n].vol;
 }
 int amiga_paula_acceso(int n) { return s_c[n].dma; }
+
+/* ------------------------------------------------------------ savestate */
+#include "amiga_stato.h"
+void amiga_paula_stato_dati(amiga_stato_t *s) {
+    AMIGA_STATO_VAR(s, s_c);
+    AMIGA_STATO_VAR(s, s_cicli_fatti);
+    AMIGA_STATO_VAR(s, s_resto_campioni);
+    if (s->carica) s_n = 0;                  /* l'audio gia' pronto e' del momento lasciato */
+}

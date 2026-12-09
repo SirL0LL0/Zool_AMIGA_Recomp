@@ -167,3 +167,7 @@ void amiga_cia_stato(int n, uint8_t *icr_mask, uint8_t *icr_dati, uint8_t *cra, 
     *icr_mask = c->icr_mask; *icr_dati = c->icr_dati; *cra = c->cra; *crb = c->crb;
     *ta = (uint16_t)c->ta; *tb = (uint16_t)c->tb;
 }
+
+/* ------------------------------------------------------------ savestate */
+#include "amiga_stato.h"
+void amiga_cia_stato_dati(amiga_stato_t *s) { AMIGA_STATO_VAR(s, s_cia); }

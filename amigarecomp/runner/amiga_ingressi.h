@@ -5,15 +5,11 @@
 
 #include <SDL.h>
 
-/* stesso ordine dei pulsanti del launcher (game/f1gp_profilo.h).  I primi cinque sono il
- * joystick: su gas, giu' freno, destra e sinistra lo sterzo, fuoco la marcia. */
+/* stesso ordine dei pulsanti del launcher (game/zool_profilo.h).  Zool ha il joystick a un
+ * pulsante: il salto e' "su"; AZ_SALTO lo da' anche a un pulsante (il secondo del joypad).
+ * AZ_OPZIONI e' lo Spazio dell'Amiga: sul titolo apre le opzioni del gioco ("press space for options"). */
 enum {
-    AZ_SU, AZ_GIU, AZ_SINISTRA, AZ_DESTRA, AZ_FUOCO,
-    AZ_MOUSE_SX, AZ_MOUSE_DX,
-    /* i comandi del supplemento tecnico Amiga, pagine 4 e 5 */
-    AZ_PAUSA, AZ_SEGNALE_BOX, AZ_ESC, AZ_TORNA_BOX, AZ_DETTAGLIO, AZ_ALT, AZ_NOME, AZ_REPLAY,
-    AZ_VISTA_PISTA, AZ_VISTA_ABITACOLO, AZ_AUTO_DAVANTI, AZ_AUTO_DIETRO, AZ_TUA_AUTO,
-    AZ_INSEGUIMENTO, AZ_INSEGUIMENTO_INV, AZ_ALTRI_REPLAY,
+    AZ_SU, AZ_GIU, AZ_SINISTRA, AZ_DESTRA, AZ_FUOCO, AZ_SALTO, AZ_OPZIONI,
     AZ_NUMERO
 };
 
@@ -40,7 +36,17 @@ int  amiga_ingressi_evento(const SDL_Event *ev);
 void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita);
 /* il gioco usa il joystick analogico: la levetta non vale anche come joystick digitale */
 extern int g_amiga_pad_analogico;
+/* il gioco filtra il pulsante del salto (AZ_SALTO): riceve se e' premuto, ritorna se tenere il "su" e in
+ * *orizzontale una direzione da aggiungere (-1 sinistra, +1 destra, 0 nessuna: salto da una parete) */
+/* il gioco filtra il pulsante del salto (premuto, su = freccia su della tastiera); *orizzontale: +-1 impone
+ * quella direzione, +-2 vieta la direzione opposta (2: parete a destra, niente sinistra; -2: niente destra) */
+extern int (*g_amiga_filtro_salto)(int premuto, int su, int *orizzontale);
+/* il gioco dice se si sta giocando: solo li' il "su" del joypad e' spento quando il Salto ha un pulsante
+ * (nei menu del gioco il su serve); NULL = sempre */
+extern int (*g_amiga_in_gioco)(void);
 /* c'e' un menu aperto: Spazio serve anche per scrivere */
 extern int g_amiga_nel_menu;
+/* alla chiusura del menu: cio' che e' ancora premuto non conta finche' non si rilascia */
+void amiga_ingressi_dopo_menu(void);
 
 #endif

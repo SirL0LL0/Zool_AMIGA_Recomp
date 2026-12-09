@@ -13,7 +13,9 @@ import sys
 
 
 def esegui(quadri, ingressi, interpreta):
-    env = dict(os.environ, AMIGA_QUADRI=str(quadri), AMIGA_INGRESSI=ingressi)
+    # sempre 4:3 e senza trucchi: l'interprete non esegue le routine del 16:9 in C e non sa quando si sta
+    # giocando (gli agganci di game/zool_spec.c), quindi trucchi.ini cambierebbe solo una delle due partite
+    env = dict(os.environ, AMIGA_QUADRI=str(quadri), AMIGA_INGRESSI=ingressi, AMIGA_FORMATO="0", ZOOL_SENZA_TRUCCHI="1")
     env.pop("AMIGA_SCATTA", None)
     if interpreta:
         env["ZOOL_INTERPRETA"] = "1"

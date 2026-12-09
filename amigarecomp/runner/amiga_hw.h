@@ -10,7 +10,7 @@
 #define AMIGA_CICLI_RIGA    454u                 /* riga PAL: 227 cicli colore */
 #define AMIGA_RIGHE_QUADRO  313u                 /* 50 Hz, quadro lungo */
 #define AMIGA_CICLI_QUADRO  (AMIGA_CICLI_RIGA * AMIGA_RIGHE_QUADRO)
-#define AMIGA_LARGHEZZA     384                  /* il framebuffer: l'overscan massimo */
+#define AMIGA_LARGHEZZA     512                  /* il framebuffer: overscan e schermo largo */
 #define AMIGA_ALTEZZA       288
 #define AMIGA_LARGHEZZA_GIOCO 320                /* colonne usate di solito (per la finestra) */
 #define AMIGA_ALTEZZA_GIOCO 256                  /* righe usate di solito (PAL) */
@@ -34,6 +34,17 @@ void amiga_glue_salta_al_quadro(void);
 void     amiga_hw_init(void);
 /* i timer dei CIA portati a adesso (alzano i loro interrupt); i cicli CPU al prossimo, UINT64_MAX nessuno */
 uint64_t amiga_hw_eventi(void);
+/* schermo largo (amiga_hw.c): pixel in piu' per lato, righe larghe, PF2 a giro */
+extern int g_amiga_largo;
+extern int (*g_amiga_riga_larga)(int riga);
+extern int g_amiga_pf2_riga, g_amiga_pf2_periodo;
+/* formato scelto (menu, impostazioni.ini, AMIGA_FORMATO=1): 1 = 16:9.  Il gioco lo legge e
+ * mette g_amiga_formato_possibile = 1 se lo sa fare (amiga_glue.c) */
+extern int g_amiga_formato_largo, g_amiga_formato_possibile;
+/* intorno al disegno di ogni quadro (amiga_glue.c): il gioco prepara un'immagine diversa (oggetti a
+ * meta' strada) e dopo rimette la memoria */
+extern void (*g_amiga_prima_del_disegno)(void);
+extern void (*g_amiga_dopo_il_disegno)(void);
 /* la prossima scrittura del registro custom off (CPU o copper) prende il valore v */
 void     amiga_hw_sostituisci_scrittura(uint32_t off, uint16_t v);
 extern int g_amiga_ritmo_pal;                 /* 1 = un VBlank su 6 non arriva: 50 Hz per chi li conta */

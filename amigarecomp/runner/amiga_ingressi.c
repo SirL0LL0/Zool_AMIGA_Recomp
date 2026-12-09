@@ -1,14 +1,8 @@
 /* amiga_ingressi.c - tastiera e joypad del PC verso l'Amiga.
  *
- * Ogni azione (amiga_ingressi.h) ha un tasto e un pulsante/asse del joypad,
- * scelti nella pagina Controller del launcher. I tasti associati non arrivano
- * alla tastiera Amiga come tali (le frecce non diventano anche i tasti cursore);
- * quelli liberi si', e cosi' i tasti di guida del gioco (A, Z, virgola, punto, Spazio),
- * che servono anche per scrivere nei menu. Lo stick analogico sinistro muove sempre il puntatore
- * e vale anche come joystick digitale; con "Use Analog Joystick" del gioco e' il joystick analogico:
- * levetta sinistra per lo sterzo, grilletto destro gas, sinistro freno (o levetta su e giu'),
- * il pulsante di fuoco per cambiare marcia.  Il gioco allora non guarda piu' le direzioni del
- * joystick digitale (destra e sinistra sono il cambio): tasti e croce diventano i valori analogici. */
+ * Ogni azione (amiga_ingressi.h) ha un tasto e un pulsante/asse del joypad, scelti nella pagina
+ * Controller del launcher.  Zool legge il joystick e, sul titolo, lo Spazio (azione Opzioni): i tasti
+ * associati arrivano all'Amiga solo come azioni.  Lo stick analogico sinistro vale come joystick digitale. */
 #include <string.h>
 #include "amiga_ingressi.h"
 #include "amiga_hw.h"
@@ -25,8 +19,11 @@ static amiga_associazioni_t s_ass;
 static SDL_GameController *s_pad[4];
 static int s_tasto_giu[AZ_NUMERO];
 static int s_era_giu[AZ_NUMERO];
+static int s_aspetta_rilascio[AZ_NUMERO];    /* premuto alla chiusura del menu: non conta finche' non si rilascia */
 static int s_resto_x, s_resto_y;
 int g_amiga_pad_analogico;
+int (*g_amiga_filtro_salto)(int premuto, int su, int *orizzontale);
+int (*g_amiga_in_gioco)(void);
 int g_amiga_nel_menu;
 static int s_zona;
 
@@ -36,44 +33,25 @@ static int a_pot(long v) {
     return p < 0 ? 0 : p > 255 ? 255 : (int)p;
 }
 
-/* codici tastiera Amiga per le azioni che sono tasti */
-static const int s_codice_amiga[AZ_NUMERO] = {
-    [AZ_PAUSA] = 0x40,                  /* il gioco e' sempre in modo joystick: la sua pausa e' Spazio */
-    [AZ_SEGNALE_BOX] = 0x44, [AZ_ESC] = 0x45, [AZ_TORNA_BOX] = 0x10,
-    [AZ_DETTAGLIO] = 0x22, [AZ_ALT] = 0x64, [AZ_NOME] = 0x36, [AZ_REPLAY] = 0x13,
-    [AZ_VISTA_PISTA] = 0x4F, [AZ_VISTA_ABITACOLO] = 0x4E, [AZ_AUTO_DAVANTI] = 0x4C, [AZ_AUTO_DIETRO] = 0x4D,
-    /* Home, Help, Undo e Insert del manuale: sull'Amiga 7 del tastierino, Help, Del e 0 del tastierino */
-    [AZ_TUA_AUTO] = 0x3D, [AZ_INSEGUIMENTO] = 0x5F, [AZ_INSEGUIMENTO_INV] = 0x46, [AZ_ALTRI_REPLAY] = 0x0F,
-};
+/* codici tastiera Amiga per le azioni che sono tasti: le opzioni del titolo, Spazio */
+static const int s_codice_amiga[AZ_NUMERO] = { [AZ_OPZIONI] = 0x40 };
 
-/* I tasti di guida del gioco: vanno al joystick e anche alla tastiera Amiga.  Spazio no, in gara col
- * joystick: li' e' il tasto di pausa del gioco, e cambiare marcia metterebbe in pausa. */
-static int tasto_del_gioco(int scancode, int giu) {
-    if (scancode == SDL_SCANCODE_SPACE) return !giu || g_amiga_nel_menu;
-    return scancode == SDL_SCANCODE_A || scancode == SDL_SCANCODE_Z || scancode == SDL_SCANCODE_COMMA ||
-           scancode == SDL_SCANCODE_PERIOD;
-}
+/* i tasti associati non vanno anche alla tastiera Amiga: ci arrivano solo come azioni */
+static int tasto_del_gioco(int scancode, int giu) { (void)scancode; (void)giu; return 0; }
 
 void amiga_ingressi_default(amiga_associazioni_t *a) {
-    /* i tasti del manuale; il PC non ha Help e Undo: Fine e Pag giu' */
+    /* frecce (su salta), Ctrl fuoco, Alt salto, Spazio opzioni; joypad: croce, A fuoco, B (il secondo)
+     * salto, Select opzioni */
     static const int tasti[AZ_NUMERO] = {
-        SDL_SCANCODE_A, SDL_SCANCODE_Z, SDL_SCANCODE_COMMA, SDL_SCANCODE_PERIOD, SDL_SCANCODE_SPACE, 0, 0,
-        SDL_SCANCODE_P, SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_Q,
-        SDL_SCANCODE_D, SDL_SCANCODE_LALT, SDL_SCANCODE_N, SDL_SCANCODE_R,
-        SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_HOME,
-        SDL_SCANCODE_END, SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_INSERT,
+        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_LCTRL, SDL_SCANCODE_LALT, SDL_SCANCODE_SPACE,
     };
     static const int pad[AZ_NUMERO] = {
         [AZ_SU] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_DPAD_UP), [AZ_GIU] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_DPAD_DOWN),
         [AZ_SINISTRA] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_DPAD_LEFT), [AZ_DESTRA] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_DPAD_RIGHT),
-        [AZ_FUOCO] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_A),                /* la marcia */
-        [AZ_MOUSE_SX] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER), /* clic sinistro, col puntatore sullo stick */
-        [AZ_MOUSE_DX] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_B),
-        [AZ_PAUSA] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_X),
-        [AZ_SEGNALE_BOX] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_Y),
-        [AZ_ESC] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_BACK),
-        [AZ_VISTA_ABITACOLO] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_RIGHTSTICK),
-        [AZ_INSEGUIMENTO] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_LEFTSHOULDER),
+        [AZ_FUOCO] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_A),
+        [AZ_SALTO] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_B),
+        [AZ_OPZIONI] = PAD_BOTTONE(SDL_CONTROLLER_BUTTON_BACK),
     };
     memcpy(a->tasto, tasti, sizeof tasti);
     memcpy(a->pad, pad, sizeof pad);
@@ -135,17 +113,41 @@ static int pad_attivo(int v) {
     return 0;
 }
 
+/* il menu si e' chiuso: il pulsante (o il tasto) che l'ha chiuso e' ancora giu', e il gioco non deve
+ * vederlo (col Salto su A, Zool salterebbe).  I tasti premuti nel menu non sono passati di qui. */
+void amiga_ingressi_dopo_menu(void) {
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    for (int i = 0; i < AZ_NUMERO; i++) {
+        s_tasto_giu[i] = s_ass.tasto[i] > 0 && s_ass.tasto[i] < SDL_NUM_SCANCODES && k[s_ass.tasto[i]];
+        s_aspetta_rilascio[i] = s_tasto_giu[i] || (s_ass.pad[i] && pad_attivo(s_ass.pad[i]));
+    }
+}
+
 void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita) {
     int giu[AZ_NUMERO];
     for (int i = 0; i < AZ_NUMERO; i++) {
         giu[i] = s_tasto_giu[i] || (s_ass.pad[i] && pad_attivo(s_ass.pad[i]));
+        if (s_aspetta_rilascio[i]) {
+            if (!giu[i]) s_aspetta_rilascio[i] = 0;
+            giu[i] = 0;
+        }
         if (s_codice_amiga[i] && giu[i] != s_era_giu[i])
             amiga_hw_tasto((uint8_t)s_codice_amiga[i], !giu[i]);
         s_era_giu[i] = giu[i];
     }
-    st->su = giu[AZ_SU]; st->giu = giu[AZ_GIU]; st->sx = giu[AZ_SINISTRA]; st->dx = giu[AZ_DESTRA];
+    /* il salto su un pulsante del joypad: il "su" del joypad (croce e levetta) non salta piu'
+     * (si corre senza saltare per sbaglio); quello della tastiera resta */
+    int su_pad_spento = s_ass.pad[AZ_SALTO] != 0 && (!g_amiga_in_gioco || g_amiga_in_gioco());
+    if (su_pad_spento) giu[AZ_SU] = s_tasto_giu[AZ_SU];
+    int salto = giu[AZ_SALTO], verso = 0;
+    if (g_amiga_filtro_salto) salto = g_amiga_filtro_salto(salto, giu[AZ_SU], &verso);
+    st->su = giu[AZ_SU] || salto; st->giu = giu[AZ_GIU];
+    st->sx = giu[AZ_SINISTRA]; st->dx = giu[AZ_DESTRA];
+    if (verso == 2) st->sx = 0;                              /* attaccato a destra: la sinistra non stacca */
+    else if (verso == -2) st->dx = 0;
+    else if (verso) { st->sx = verso < 0; st->dx = verso > 0; }   /* la direzione del salto prevale */
     st->fuoco = giu[AZ_FUOCO];
-    st->mouse_sx = giu[AZ_MOUSE_SX]; st->mouse_dx = giu[AZ_MOUSE_DX];
+    st->mouse_sx = st->mouse_dx = 0;
     /* stick sinistro -> puntatore: oltre la zona morta, fino a ~6 pixel per quadro
      * a sensibilita' 100 (risposta quadratica, per la precisione nei menu) */
     st->mdx = st->mdy = 0;
@@ -159,7 +161,7 @@ void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita) {
         st->pot_x = a_pot(ax);
         st->pot_y = a_pot((long)gas - freno - ay);
         if (!g_amiga_pad_analogico) {
-            if (ay < -16000) st->su = 1;
+            if (ay < -16000 && !su_pad_spento) st->su = 1;
             if (ay > 16000) st->giu = 1;
             if (ax < -16000) st->sx = 1;
             if (ax > 16000) st->dx = 1;

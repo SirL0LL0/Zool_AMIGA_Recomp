@@ -8,6 +8,8 @@
 #include <string.h>
 #include "amiga_menu.h"
 #include "font_debug.h"
+#include "game_spec.h"
+#include "amiga_hw.h"
 
 #define MAX_VOCI 32
 
@@ -88,18 +90,8 @@ int amiga_menu_evento(const SDL_Event *ev) {
         default: break;
         }
         return 1;
-    case SDL_MOUSEMOTION:                       /* il mouse e' catturato: movimenti relativi */
-        s_mouse_y += ev->motion.yrel;
-        while (s_mouse_y >= 40) { sposta(1); s_mouse_y -= 40; }
-        while (s_mouse_y <= -40) { sposta(-1); s_mouse_y += 40; }
-        return 1;
-    case SDL_MOUSEWHEEL:
-        sposta(ev->wheel.y > 0 ? -1 : 1);
-        return 1;
-    case SDL_MOUSEBUTTONDOWN:
-        if (ev->button.button == SDL_BUTTON_LEFT) conferma(0);
-        else if (ev->button.button == SDL_BUTTON_RIGHT) amiga_menu_chiudi();
-        return 1;
+    /* il mouse non comanda il menu (non c'e' un cursore): i suoi eventi si assorbono soltanto */
+    case SDL_MOUSEMOTION: case SDL_MOUSEWHEEL: case SDL_MOUSEBUTTONDOWN:
     case SDL_KEYUP: case SDL_MOUSEBUTTONUP: case SDL_CONTROLLERBUTTONUP: case SDL_CONTROLLERAXISMOTION:
         return 1;
     }
@@ -155,7 +147,12 @@ void amiga_menu_disegna(uint32_t *q, int L, int A) {
     rettangolo(q, L, A, 0, 0, L, A, 0, 1);                          /* il gioco in penombra */
     rettangolo(q, L, A, 16, y0, L - 16, y0 + h, blu, 0);            /* colori del Workbench 1.3 */
     rettangolo(q, L, A, 16, y0, L - 16, y0 + riga + 2, arancio, 0);
-    testo(q, L, A, 24, y0 + 2, bianco, "ROCK STAR ATE MY HAMSTER - PAUSA");
+    {   /* il nome del gioco (GameSpec), in maiuscolo come il resto del font */
+        char titolo[64];
+        snprintf(titolo, sizeof titolo, "%s - PAUSA", g_game_spec.display_name ? g_game_spec.display_name : "AMIGA");
+        for (char *c = titolo; *c; c++) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
+        testo(q, L, A, 24, y0 + 2, bianco, titolo);
+    }
     int alto = y0 + testa, basso = alto + spazio;
     for (int i = 0; i < s_n; i++) {
         int y = alto + pos[i] - scorri;
@@ -170,4 +167,13 @@ void amiga_menu_disegna(uint32_t *q, int L, int A) {
     if (scorri < lista - spazio) testo(q, L, A, L - 32, basso - riga, giallo, "v");
     if (s_avviso[0] && SDL_GetTicks() < s_avviso_fino)
         testo(q, L, A, 28, basso + 4, giallo, s_avviso);
+}
+
+/* a menu chiuso: solo l'avviso, in fondo a cio' che si vede (savestate da F5/F9) */
+void amiga_menu_disegna_avviso(uint32_t *q, int L, int A) {
+    if (!s_avviso[0] || SDL_GetTicks() >= s_avviso_fino || amiga_menu_aperto()) return;
+    int vis = amiga_hw_larghezza_visibile();
+    if (vis > L) vis = L;
+    rettangolo(q, L, A, 16, A - 16, vis - 16, A - 4, 0xFF002244u, 0);
+    testo(q, L, A, 24, A - 14, 0xFFFFCC00u, s_avviso);
 }

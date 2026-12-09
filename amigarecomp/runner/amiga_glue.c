@@ -13,7 +13,7 @@
  *   AMIGA_INGRESSI=...    eventi finti per i test: "f:300" fuoco al quadro 300,
  *                         "k44:500" tasto raw $44 al quadro 500, "m:300" clic
  *                         sinistro, "v12/-3:300" sposta il mouse
- *   AMIGA_SCATTA=n        senza finestra: salva un quadro ogni n
+ *   AMIGA_SCATTA=n[:da]   senza finestra: salva un quadro ogni n (dal quadro da)
  */
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -31,9 +31,13 @@
 #include "amiga_disco.h"
 #include "amiga_lingue.h"
 #include "immagine_crc.h"     /* AMIGA_IMAGE_CRC32 / AMIGA_IMAGE_LUNGHEZZA */
+#ifndef AMIGA_IMMAGINE_FILE
+#define AMIGA_IMMAGINE_FILE "zool_mem.bin"   /* l'immagine accanto all'eseguibile (CMake) */
+#endif
 #include "amiga_esporta.h"
 #include "amiga_console.h"
 #include "amiga_menu.h"
+#include "amiga_stato.h"
 
 /* raccolta dei "codice non ricompilato" del gioco (game/zool_spec.c) */
 void zool_stampa_miss(void);
@@ -92,8 +96,13 @@ int *g_rte_pending_ptr = &s_rte_pending;
 
 static uint64_t s_quadri;
 static long s_quadri_max;
-static long s_scatta;
+static long s_scatta, s_scatta_da;
 static int s_senza_finestra;
+#ifdef _WIN32
+/* portatili con due GPU: i driver usano quella dedicata (serve anche per G-Sync/FreeSync) */
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+#endif
 static char s_ingressi_test[1024];
 static SDL_Window *s_win;
 static SDL_Renderer *s_ren;
@@ -130,7 +139,7 @@ typedef struct {
     int scala, schermo_intero, filtro, volume, audio;
     int sensibilita_mouse, cattura_mouse, salta_launcher;
     int crt;                         /* modello di schermo: SCHERMO_* (amiga_video_gl.h) */
-    int cpu;                         /* 0 A500 (68000), 1 A4000 (piu' fluido) */
+    int cpu;                         /* sempre 1, la CPU veloce (AMIGA_CPU=0 solo per le prove) */
     int vblank;                      /* VBlank per immagine in gara: 1, 2, 3, 4 o 8 (originale); 0 = secondo la CPU */
     int salta_intro;                 /* comincia dal menu, come partendo dal disco 2 */
     int debug;                       /* come --debug: registro, novita', F11 */
@@ -141,6 +150,8 @@ typedef struct {
     int zona_morta;                  /* delle levette, in percento */
     int campo;                       /* campo visivo del 3D ridisegnato: CAMPO_* (amiga_video_gl.h) */
     int lingua;                      /* LINGUA_ITALIANO / LINGUA_INGLESE */
+    int formato;                     /* 1 = schermo largo (16:9), se il gioco lo sa fare */
+    int vsync;                       /* VSYNC_ACCESO, VSYNC_SPENTO, VSYNC_ADATTIVO (come il launcher) */
     char disco[512];                 /* il floppy scelto (uno dei quattro IPF), "" = nessuno */
 } impostazioni_t;
 
@@ -149,7 +160,7 @@ static int s_gl;                     /* presentazione OpenGL attiva */
 static void copia_sdl(void);
 static void adatta_finestra(void);
 
-#define VERSIONE_TASTI 4
+#define VERSIONE_TASTI 6                /* 6: le azioni di Zool con Opzioni (amiga_ingressi.h) */
 
 static void leggi_impostazioni(impostazioni_t *s) {
     /* scala 3, in finestra, niente filtro lineare, volume 80, audio, mouse
@@ -160,7 +171,8 @@ static void leggi_impostazioni(impostazioni_t *s) {
     s->zona_morta = 18;
     s->cpu = 1;
     s->intera = 1;
-    s->aspetto = ASPETTO_NTSC;
+    s->aspetto = ASPETTO_PAL;
+    s->vsync = 1;
     FILE *f = fopen("impostazioni.ini", "r");
     if (!f) return;
     char riga[600]; int v, n;
@@ -196,7 +208,6 @@ static void leggi_impostazioni(impostazioni_t *s) {
         }
         else if (!strcmp(k, "aspetto")) s->aspetto = v >= 0 && v < AMIGA_ASPETTI ? v : ASPETTO_PAL;
         else if (!strcmp(k, "aspetto_pal")) s->aspetto = v ? ASPETTO_PAL : ASPETTO_QUADRATI;   /* fino alla 1.4 */
-        else if (!strcmp(k, "cpu")) s->cpu = v ? 1 : 0;
         else if (!strcmp(k, "vblank_per_immagine")) s->vblank = v;
         else if (!strcmp(k, "salta_intro")) s->salta_intro = v ? 1 : 0;
         else if (!strcmp(k, "debug")) s->debug = v ? 1 : 0;
@@ -204,6 +215,8 @@ static void leggi_impostazioni(impostazioni_t *s) {
         else if (!strcmp(k, "sorgente")) s->sorgente = v == 2 ? 2 : 1;
         else if (!strcmp(k, "zona_morta")) s->zona_morta = v >= 0 && v <= 100 ? v : 18;
         else if (!strcmp(k, "campo")) s->campo = v >= 0 && v < AMIGA_CAMPI ? v : CAMPO_4_3;
+        else if (!strcmp(k, "formato_16_9")) s->formato = v ? 1 : 0;
+        else if (!strcmp(k, "vsync")) s->vsync = v >= 1 && v <= 3 ? v : 1;
         else if (!strcmp(k, "lingua")) s->lingua = v == LINGUA_INGLESE ? LINGUA_INGLESE : LINGUA_ITALIANO;
     }
     fclose(f);
@@ -220,8 +233,9 @@ static void scrivi_impostazioni(const impostazioni_t *s) {
             s->scala, s->schermo_intero, s->filtro, s->volume, s->audio,
             s->sensibilita_mouse, s->cattura_mouse, s->salta_launcher, s->crt, s->vblank);
     fprintf(f, "scala_intera=%d\naspetto=%d\nsalta_intro=%d\ndebug=%d\n", s->intera, s->aspetto, s->salta_intro, s->debug);
-    fprintf(f, "cpu=%d\nsorgente=%d\nlingua=%d\ndisco=%s\n", s->cpu, s->sorgente, s->lingua, s->disco);
-    fprintf(f, "versione_tasti=%d\nzona_morta=%d\ncampo=%d\n", VERSIONE_TASTI, s->zona_morta, s->campo);
+    fprintf(f, "sorgente=%d\nlingua=%d\ndisco=%s\n", s->sorgente, s->lingua, s->disco);
+    fprintf(f, "versione_tasti=%d\nzona_morta=%d\ncampo=%d\nformato_16_9=%d\nvsync=%d\n", VERSIONE_TASTI, s->zona_morta,
+            s->campo, s->formato, s->vsync);
     for (int i = 0; i < AZ_NUMERO; i++)
         fprintf(f, "tasto%d=%d\npad%d=%d\n", i, s->ass.tasto[i], i, s->ass.pad[i]);
     fclose(f);
@@ -404,11 +418,19 @@ static void ingressi_sdl(void) {
         if (amiga_debug_evento(&ev)) continue;              /* F11, finestra di debug */
         if (ev.type == SDL_KEYDOWN && !ev.key.repeat) amiga_debug_evento_gioco("tasto", SDL_GetKeyName(ev.key.keysym.sym));
         if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE) exit(0);
-        /* Pausa/Interr o Start/Guide del joypad: menu in gioco (F1-F10 e Ins sono del gioco) */
-        if ((ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_PAUSE && !ev.key.repeat) ||
+        /* Esc, Pausa/Interr o Start/Guide del joypad: menu in gioco (F1-F10 e Ins sono del gioco) */
+        if ((ev.type == SDL_KEYDOWN && (ev.key.keysym.sym == SDLK_PAUSE || ev.key.keysym.sym == SDLK_ESCAPE) &&
+             !ev.key.repeat) ||
             (ev.type == SDL_CONTROLLERBUTTONDOWN && (ev.cbutton.button == SDL_CONTROLLER_BUTTON_START ||
                                                     ev.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE))) {
             amiga_menu_apri();
+            continue;
+        }
+        /* F5 salva lo stato, F9 lo carica (lo slot si sceglie nel menu) */
+        if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) &&
+            (ev.key.keysym.sym == SDLK_F5 || ev.key.keysym.sym == SDLK_F9)) {
+            if (ev.type == SDL_KEYDOWN && !ev.key.repeat)
+                amiga_stato_chiedi(ev.key.keysym.sym == SDLK_F5 ? AMIGA_STATO_SALVA : AMIGA_STATO_CARICA);
             continue;
         }
         /* tasti e joypad associati nel launcher (joystick, clic, Spazio...) */
@@ -506,6 +528,12 @@ static void ingressi_test(void) {
             if (*p == ',') p++;
             continue;
         }
+        if (tipo == 'W' || tipo == 'R') {      /* W:quadro / R:quadro  salva / carica lo stato (slot del menu) */
+            long da = *p == ':' ? strtol(p + 1, (char **)&p, 10) : 0;
+            if (q == da) amiga_stato_chiedi(tipo == 'W' ? AMIGA_STATO_SALVA : AMIGA_STATO_CARICA);
+            if (*p == ',') p++;
+            continue;
+        }
         if (tipo == 'p') {                     /* p<x>/<y>:quadro  il joystick analogico */
             int x = (int)strtol(p, (char **)&p, 10), y = 128;
             if (*p == '/') y = (int)strtol(p + 1, (char **)&p, 10);
@@ -548,22 +576,71 @@ static void salva_bmp(const char *nome) {
     SDL_FreeSurface(s);
 }
 
+/* ------------------------------------------------------------ vsync */
+
+#define VSYNC_ACCESO   1
+#define VSYNC_SPENTO   2
+#define VSYNC_ADATTIVO 3
+static int s_monitor_50;             /* passo del vsync: il monitor va a un multiplo di 50 Hz (+-1 Hz per
+                                      * multiplo): 1 = 50 Hz, 2 = 100 Hz... (OpenGL); 0 = altro */
+
+static int vsync_attivo(void) { return (s_gl || s_ren) && s_imp.vsync != VSYNC_SPENTO; }
+
+/* la frequenza del monitor dove sta la finestra (cambia se la si sposta) */
+static void misura_monitor(void) {
+    SDL_DisplayMode m;
+    int d = s_win ? SDL_GetWindowDisplayIndex(s_win) : -1;
+    int k = 0;
+    if (d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 && m.refresh_rate > 0) {
+        k = (m.refresh_rate + 25) / 50;
+        if (k < 1 || abs(m.refresh_rate - 50 * k) > k || (k > 1 && !s_gl)) k = 0;
+    }
+    if (k != s_monitor_50) {
+        s_monitor_50 = k;
+        if (s_gl && s_imp.vsync != VSYNC_SPENTO)
+            SDL_GL_SetSwapInterval(k > 1 ? k : s_imp.vsync == VSYNC_ADATTIVO ? -1 : 1);
+    }
+}
+
+static void applica_vsync(void) {
+    s_monitor_50 = -1;                           /* misura_monitor rimette l'intervallo */
+    if (s_gl) {
+        int v = s_imp.vsync == VSYNC_SPENTO ? 0 : s_imp.vsync == VSYNC_ADATTIVO ? -1 : 1;
+        if (SDL_GL_SetSwapInterval(v) != 0 && v < 0) SDL_GL_SetSwapInterval(1);   /* adattivo non c'e' */
+    } else if (s_ren) {
+        SDL_RenderSetVSync(s_ren, s_imp.vsync != VSYNC_SPENTO);
+    }
+    misura_monitor();
+}
+
 static void fine_quadro(void) {
     s_quadri++;
     g_os_quadri = s_quadri;
     if (!s_quadro_saltato) g_quadri_cpu++;
     s_quadro_saltato = 0;
     if (g_game_spec.on_frame_post) g_game_spec.on_frame_post(s_quadri);
+    {   /* il gioco ha cambiato la larghezza (formato 4:3 / 16:9): la finestra la segue */
+        static int largo_prima;
+        if (g_amiga_largo != largo_prima) { largo_prima = g_amiga_largo; adatta_finestra(); }
+    }
     {   /* AMIGA_DUMP=da:a: la memoria di ogni quadro in dump/q<n>.bin (confronti fra due esecuzioni) */
-        static long da = -2, fino;
-        if (da == -2) { const char *e = getenv("AMIGA_DUMP"); char *f = NULL; da = e ? strtol(e, &f, 10) : -1; fino = f && *f == ':' ? strtol(f + 1, NULL, 10) : da; }
-        if (da >= 0 && (long)s_quadri >= da && (long)s_quadri <= fino) {
+        static long da = -2, fino, passo = 1;   /* AMIGA_DUMP=da:a[:passo] */
+        if (da == -2) {
+            const char *e = getenv("AMIGA_DUMP"); char *f = NULL;
+            da = e ? strtol(e, &f, 10) : -1;
+            fino = f && *f == ':' ? strtol(f + 1, &f, 10) : da;
+            if (f && *f == ':') passo = strtol(f + 1, NULL, 10);
+            if (passo < 1) passo = 1;
+        }
+        if (da >= 0 && (long)s_quadri >= da && (long)s_quadri <= fino && ((long)s_quadri - da) % passo == 0) {
             char nome[64]; snprintf(nome, sizeof nome, "dump/q%06ld.bin", (long)s_quadri);
             FILE *m = fopen(nome, "wb"); if (m) { fwrite(g_amiga_mem, 1, g_amiga_mem_size, m); fclose(m); }
         }
     }
     amiga_debug_quadro(s_quadri);
+    if (g_amiga_prima_del_disegno) g_amiga_prima_del_disegno();
     amiga_hw_fine_quadro();
+    if (g_amiga_dopo_il_disegno) g_amiga_dopo_il_disegno();
     scarica_audio();
     if (s_senza_finestra) ingressi_test();
     /* AMIGA_LOG_QUADRI: ogni secondo quanti quadri veri ha disegnato il gioco */
@@ -582,7 +659,7 @@ static void fine_quadro(void) {
         prima = g_amiga_cambi_schermo;
     }
     /* AMIGA_SCATTA=n: un quadro ogni n, per seguire il gioco nelle prove */
-    if (s_scatta && s_quadri % (uint64_t)s_scatta == 0) {
+    if (s_scatta && s_quadri >= (uint64_t)s_scatta_da && s_quadri % (uint64_t)s_scatta == 0) {
         char nome[64];
         snprintf(nome, sizeof nome, "scatto_%06llu.bmp", (unsigned long long)s_quadri);
         salva_bmp(nome);
@@ -618,6 +695,7 @@ static void fine_quadro(void) {
         return;
     }
     if (s_gl && g_amiga_prepara_scena) g_amiga_prepara_scena();   /* il 3D a risoluzione piena */
+    amiga_menu_disegna_avviso((uint32_t *)amiga_hw_framebuffer(), AMIGA_LARGHEZZA, amiga_hw_altezza_visibile());
     if (s_gl) amiga_video_gl_presenta(amiga_hw_framebuffer());
     else {
     SDL_UpdateTexture(s_tex, NULL, amiga_hw_framebuffer(), AMIGA_LARGHEZZA * 4);
@@ -636,9 +714,13 @@ static void fine_quadro(void) {
     ingressi_sdl();
     if (s_ingressi_test[0]) ingressi_test();       /* dopo: ingressi_sdl azzera il mouse */
     if (amiga_menu_aperto()) ciclo_menu();
-    /* 60 Hz NTSC veri (un quadro = 119.210 cicli a 7,16 MHz = 16,65 ms), con un
-     * passo fisso che non si azzera: niente vsync, che sommato alla pausa faceva
-     * durare molti quadri il doppio e rallentava gioco e musica */
+    /* 50 Hz PAL veri (un quadro = AMIGA_CICLI_QUADRO cicli), con un passo fisso che non si azzera.
+     * Col vsync (vsync_attivo) lo scambio dell'immagine aspetta il monitor: niente tearing.  Se il
+     * monitor va a 50 Hz (s_monitor_50) il ritmo lo da' il vsync da solo e qui non si aspetta: vsync
+     * e pausa insieme facevano durare molti quadri il doppio (F1GP, 60 Hz su 60 Hz).  A 60, 120,
+     * 144 Hz o col refresh variabile la pausa resta: il vsync aspetta meno di un quadro. */
+    if (s_quadri % 50 == 0) misura_monitor();      /* la finestra puo' passare a un altro monitor */
+    if (s_monitor_50 && vsync_attivo()) { s_prossimo_quadro = 0; return; }
     uint64_t freq = SDL_GetPerformanceFrequency();
     uint64_t periodo = freq * AMIGA_CICLI_QUADRO / AMIGA_CLOCK_CPU;
     uint64_t ora = SDL_GetPerformanceCounter();
@@ -662,7 +744,7 @@ static void fine_quadro(void) {
  * AMIGA_ALTEZZA_GIOCO * scala; col 3D ridisegnato anche per il campo visivo */
 static int larghezza_finestra(int aspetto, int scala) {
     double largo = s_imp.crt == SCHERMO_3D ? amiga_video_gl_campo(s_imp.campo) / (4.0 / 3.0) : 1.0;
-    return (int)(AMIGA_LARGHEZZA_GIOCO * amiga_video_gl_par(aspetto) * scala * largo + 0.5);
+    return (int)((AMIGA_LARGHEZZA_GIOCO + 2 * g_amiga_largo) * amiga_video_gl_par(aspetto) * scala * largo + 0.5);
 }
 
 /* cambiato il modello: in finestra, la finestra prende le sue proporzioni */
@@ -675,7 +757,7 @@ static void adatta_finestra(void) {
 static void copia_sdl(void) {
     int righe = amiga_hw_altezza_visibile();
     SDL_Rect r = { 0, 0, amiga_hw_larghezza_visibile(), righe };
-    SDL_RenderSetLogicalSize(s_ren, (int)(AMIGA_LARGHEZZA_GIOCO * amiga_video_gl_par(s_imp.aspetto) + 0.5), righe);
+    SDL_RenderSetLogicalSize(s_ren, (int)((AMIGA_LARGHEZZA_GIOCO + 2 * g_amiga_largo) * amiga_video_gl_par(s_imp.aspetto) + 0.5), righe);
     SDL_RenderCopy(s_ren, s_tex, &r, NULL);
 }
 
@@ -699,6 +781,30 @@ static void a_campo(int verso) {
     scrivi_impostazioni(&s_imp);
 }
 static int ok_campo(void) { return s_gl && s_imp.crt == SCHERMO_3D; }
+/* formato 4:3 / 16:9: lo applica il gioco (g_amiga_formato_largo), anche mentre si gioca; la
+ * finestra si adatta quando cambia g_amiga_largo (fine_quadro) */
+int g_amiga_formato_largo, g_amiga_formato_possibile;
+static void v_formato(char *b, size_t n) { snprintf(b, n, "Formato: %s", s_imp.formato ? "16:9 (largo)" : "4:3 (originale)"); }
+static void a_formato(int verso) {
+    (void)verso;
+    s_imp.formato = !s_imp.formato;
+    g_amiga_formato_largo = s_imp.formato;
+    scrivi_impostazioni(&s_imp);
+}
+static int ok_formato(void) { return g_amiga_formato_possibile; }
+/* il gioco puo' preparare l'immagine di un quadro e rimettere la memoria dopo averla disegnata */
+void (*g_amiga_prima_del_disegno)(void);
+void (*g_amiga_dopo_il_disegno)(void);
+static void v_vsync(char *b, size_t n) {
+    static const char *const nomi[] = { "", "si'", "no", "adattivo" };
+    snprintf(b, n, "Vsync: %s%s  < >", nomi[s_imp.vsync], s_monitor_50 && s_imp.vsync != VSYNC_SPENTO ? " (al ritmo del monitor)" : "");
+}
+static void a_vsync(int verso) {
+    s_imp.vsync = (s_imp.vsync - 1 + (verso < 0 ? 2 : 1)) % 3 + 1;
+    applica_vsync();
+    s_prossimo_quadro = 0;
+    scrivi_impostazioni(&s_imp);
+}
 static void v_intero(char *b, size_t n) { snprintf(b, n, "Schermo intero: %s", s_imp.schermo_intero ? "si'" : "no"); }
 static void a_intero(int verso) {
     (void)verso;
@@ -706,6 +812,29 @@ static void a_intero(int verso) {
     SDL_SetWindowFullscreen(s_win, s_imp.schermo_intero ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     scrivi_impostazioni(&s_imp);
 }
+/* grandezza della finestra: x1 fino alla piu' grande che sta nello schermo (area utile del desktop) */
+static int scala_massima(void) {
+    SDL_Rect area;
+    int d = s_win ? SDL_GetWindowDisplayIndex(s_win) : 0, m = 1;
+    if (SDL_GetDisplayUsableBounds(d < 0 ? 0 : d, &area) != 0) return 8;
+    while (m < 16 && larghezza_finestra(s_imp.aspetto, m + 1) <= area.w && AMIGA_ALTEZZA_GIOCO * (m + 1) <= area.h) m++;
+    return m;
+}
+static void v_finestra(char *b, size_t n) {
+    snprintf(b, n, "Finestra: x%d (%dx%d)  < >", s_scala, larghezza_finestra(s_imp.aspetto, s_scala), AMIGA_ALTEZZA_GIOCO * s_scala);
+}
+static void a_finestra(int verso) {
+    int m = scala_massima();
+    s_scala += verso < 0 ? -1 : 1;
+    if (s_scala < 1) s_scala = m;
+    if (s_scala > m) s_scala = 1;
+    s_imp.scala = s_scala;
+    adatta_finestra();
+    if (s_win) SDL_SetWindowPosition(s_win, SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetWindowDisplayIndex(s_win)),
+                                     SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetWindowDisplayIndex(s_win)));
+    scrivi_impostazioni(&s_imp);
+}
+static int ok_finestra(void) { return !s_imp.schermo_intero; }
 static void v_volume(char *b, size_t n) { snprintf(b, n, "Volume: %d%%  < >", s_imp.audio ? s_imp.volume : 0); }
 static void a_volume(int verso) {
     if (verso == 0) s_imp.audio = !s_imp.audio;
@@ -716,13 +845,6 @@ static void a_volume(int verso) {
         if (s_imp.volume > 100) s_imp.volume = 100;
     }
     amiga_paula_volume(s_imp.audio ? s_imp.volume : 0);
-    scrivi_impostazioni(&s_imp);
-}
-static void v_cpu(char *b, size_t n) { snprintf(b, n, "Amiga: %s", s_imp.cpu ? "A4000 (fluido)" : "A500 (originale)"); }
-static void a_cpu(int verso) {
-    (void)verso;
-    s_imp.cpu = !s_imp.cpu;
-    imposta_cpu(s_imp.cpu);
     scrivi_impostazioni(&s_imp);
 }
 static void v_intera(char *b, size_t n) { snprintf(b, n, "Scala intera: %s", s_imp.intera ? "si'" : "no"); }
@@ -743,6 +865,24 @@ static void a_pal(int verso) {
     adatta_finestra();
     scrivi_impostazioni(&s_imp);
 }
+/* savestate: si fanno al prossimo punto sicuro del gioco, a menu chiuso */
+static void v_salva_stato(char *b, size_t n) { snprintf(b, n, "Salva stato (F5)  slot %d  < >", g_amiga_stato_slot); }
+static void v_carica_stato(char *b, size_t n) { snprintf(b, n, "Carica stato (F9)  slot %d  < >", g_amiga_stato_slot); }
+static void cambia_slot(int verso) {
+    g_amiga_stato_slot += verso;
+    if (g_amiga_stato_slot < 1) g_amiga_stato_slot = AMIGA_STATO_SLOT;
+    if (g_amiga_stato_slot > AMIGA_STATO_SLOT) g_amiga_stato_slot = 1;
+}
+static void a_salva_stato(int verso) {
+    if (verso) { cambia_slot(verso); return; }
+    amiga_stato_chiedi(AMIGA_STATO_SALVA);
+    if (amiga_stato_in_attesa()) amiga_menu_chiudi();
+}
+static void a_carica_stato(int verso) {
+    if (verso) { cambia_slot(verso); return; }
+    amiga_stato_chiedi(AMIGA_STATO_CARICA);
+    if (amiga_stato_in_attesa()) amiga_menu_chiudi();
+}
 static void v_riprendi(char *b, size_t n) { snprintf(b, n, "Torna al gioco"); }
 static void a_riprendi(int verso) { (void)verso; amiga_menu_chiudi(); }
 static void v_esci(char *b, size_t n) { snprintf(b, n, "Esci"); }
@@ -750,12 +890,15 @@ static void a_esci(int verso) { if (verso == 0) exit(0); }
 
 static const amiga_voce_menu_t s_voci_runner[] = {
     { v_schermo, a_schermo, ok_schermo },
-    { v_campo, a_campo, ok_campo },
+    { v_formato, a_formato, ok_formato },
+    { v_vsync, a_vsync, NULL },
     { v_intero, a_intero, NULL },
+    { v_finestra, a_finestra, ok_finestra },
     { v_intera, a_intera, NULL },
     { v_pal, a_pal, NULL },
     { v_volume, a_volume, NULL },
-    { v_cpu, a_cpu, NULL },
+    { v_salva_stato, a_salva_stato, NULL },
+    { v_carica_stato, a_carica_stato, NULL },
     { v_riprendi, a_riprendi, NULL },
     { v_esci, a_esci, NULL },
 };
@@ -787,6 +930,7 @@ static void ciclo_menu(void) {
         SDL_Delay(16);
     }
     s_prossimo_quadro = 0;                      /* il ritmo riparte da adesso */
+    amiga_ingressi_dopo_menu();                 /* il pulsante che ha chiuso il menu non arriva al gioco */
     s_nel_menu = 0;
 }
 
@@ -805,6 +949,18 @@ void glue_check_vblank(void) {
     if (ev != UINT64_MAX && (uint64_t)g_cycle_accumulator + ev < g_vblank_threshold)
         g_vblank_threshold = g_cycle_accumulator + (uint32_t)(ev ? ev : 1);
     if (amiga_hw_livello_interrupt()) amiga_interrupt_presto();   /* ancora in attesa: fra poco si riprova */
+}
+
+/* savestate: i contatori del tempo e del codice tradotto */
+void amiga_glue_stato_dati(amiga_stato_t *s) {
+    AMIGA_STATO_VAR(s, g_cycle_accumulator);
+    AMIGA_STATO_VAR(s, g_vblank_threshold);
+    AMIGA_STATO_VAR(s, s_soglia_quadro);
+    AMIGA_STATO_VAR(s, g_audio_cycle_counter);
+    AMIGA_STATO_VAR(s, s_quadro_saltato);
+    AMIGA_STATO_VAR(s, s_rte_pending);
+    AMIGA_STATO_VAR(s, g_split_sp_popped);
+    if (s->carica) s_prossimo_quadro = 0;       /* il ritmo riparte da adesso */
 }
 
 void glue_yield_for_interrupt_poll(void) {
@@ -932,10 +1088,10 @@ int main(int argc, char **argv) {
     }
     /* senza argomenti: il floppy scelto l'ultima volta, l'immagine di sviluppo accanto
      * all'eseguibile, se c'e' (le prove senza launcher), altrimenti nessun file */
-    FILE *sviluppo = fopen("zool_mem.bin", "rb");
+    FILE *sviluppo = fopen(AMIGA_IMMAGINE_FILE, "rb");
     if (sviluppo) fclose(sviluppo);
     const char *file = argc > 1 && argv[1][0] != '-' ? argv[1]
-                     : imp.disco[0] ? imp.disco : sviluppo ? "zool_mem.bin" : "";
+                     : imp.disco[0] ? imp.disco : sviluppo ? AMIGA_IMMAGINE_FILE : "";
     if (getenv("AMIGA_LINGUA")) imp.lingua = !strcmp(getenv("AMIGA_LINGUA"), "en") ? LINGUA_INGLESE : LINGUA_ITALIANO;
     const char *q = getenv("AMIGA_QUADRI");
     if (g_game_spec.on_post_reset) g_game_spec.on_post_reset();   /* preferenze del gioco (mods) */
@@ -963,17 +1119,19 @@ int main(int argc, char **argv) {
         amiga_ingressi_default(&def);
         io.player_src[0] = imp.sorgente;
         io.deadzone[0] = imp.zona_morta;
-        io.host_option[0] = imp.cpu;
         io.integer_scale = imp.intera;
         io.aspect_index = imp.aspetto;
+        io.widescreen = imp.formato;                 /* 16:9, se il gioco lo sa fare */
+        io.vsync = imp.vsync;
         predef = io;
         predef.player_src[0] = 1;
         predef.deadzone[0] = 18;
-        predef.host_option[0] = 1;                   /* A4000 */
         predef.screen_kind = 0;
         predef.linear_filter = 0;
         predef.integer_scale = 1;
-        predef.aspect_index = 1;                     /* NTSC */
+        predef.aspect_index = 0;                     /* PAL */
+        predef.widescreen = 0;
+        predef.vsync = VSYNC_ACCESO;
         for (int i = 0; i < AZ_NUMERO; i++) {
             io.player_key_bind[0][i] = imp.ass.tasto[i];
             io.player_pad_bind[0][i] = imp.ass.pad[i];
@@ -984,28 +1142,27 @@ int main(int argc, char **argv) {
         memset(&gi, 0, sizeof gi);
         launcher_profile_apply("amiga", &gi);
         gi.default_settings = &predef;
-        /* si accettano solo i quattro floppy originali, dal CRC.  La cartella: quella del floppy
+        /* si accettano solo i floppy originali, dal CRC.  La cartella: quella del floppy
          * scelto l'ultima volta, o una di quelle solite */
         static char dischi[AMIGA_DISCHI][512];
-        static const char *const cartelle[] = { "originali", "../../originali", "../originali", "." };
+        static const char *const cartelle[] = { "Dischi_Originali/", "../../Dischi_Originali/", "originali/", "" };
         char cartella_scelta[512];
         snprintf(cartella_scelta, sizeof cartella_scelta, "%s", imp.disco);
         char *barra = strrchr(cartella_scelta, '/'), *barra2 = strrchr(cartella_scelta, '\\');
         if (barra2 && (!barra || barra2 > barra)) barra = barra2;
-        if (barra) { *barra = 0; amiga_disco_cerca(cartella_scelta, dischi); }
+        if (barra) { barra[1] = 0; amiga_disco_cerca(cartella_scelta, dischi); }
         for (int i = 0; i < 4; i++) amiga_disco_cerca(cartelle[i], dischi);
         static RecompLauncherCDisc roster[AMIGA_DISCHI];
-        static const char *const nomi_dischi[AMIGA_DISCHI] = { "Disk 1", "Disk 2", "Disk 3", "Disk 4" };
-        static const char *const nomi_file[AMIGA_DISCHI] = {
-            "MicroproseFormulaOneGrandPrix_Disk1.ipf", "MicroproseFormulaOneGrandPrix_Disk2.ipf",
-            "MicroproseFormulaOneGrandPrix_Disk3.ipf", "MicroproseFormulaOneGrandPrix_Disk4.ipf",
-        };
-        static uint32_t altri_crc[AMIGA_DISCHI - 1];
+        static const char *const nomi_dischi[AMIGA_DISCHI] = { "Disk 1", "Disk 2" };
+        static const char *const nomi_file[AMIGA_DISCHI] = { "Zool_AGA_Disk1.ipf", "Zool_AGA_Disk2.ipf" };
+        /* i CRC accettati: tutti gli IPF conosciuti (due uscite SPS per disco) */
+        static uint32_t altri_crc[8];
+        int n_crc = 0;
+        for (uint32_t c, i = 1; (c = amiga_disco_crc((int)i)) != 0 && n_crc < 8; i++) altri_crc[n_crc++] = c;
         for (int i = 0; i < AMIGA_DISCHI; i++) {
             roster[i].number = i + 1;
             roster[i].label = nomi_dischi[i];
             roster[i].path = dischi[i][0] ? dischi[i] : nomi_file[i];
-            if (i) altri_crc[i - 1] = amiga_disco_crc(i);
         }
         gi.discs = roster;
         gi.num_discs = AMIGA_DISCHI;
@@ -1013,14 +1170,16 @@ int main(int argc, char **argv) {
         gi.expected_crc = amiga_disco_crc(0);
         gi.has_expected_crc = 1;
         gi.accepted_crcs = altri_crc;
-        gi.num_accepted_crcs = AMIGA_DISCHI - 1;
+        gi.num_accepted_crcs = n_crc;
         gi.rom_noun = "Disk";
         static const char *const schemi[] = { "*.ipf" };
         gi.rom_patterns = schemi;
         gi.num_rom_patterns = 1;
-        gi.rom_filter_desc = "The 4 original floppies (.ipf)";
+        gi.rom_filter_desc = "The 2 original floppies (.ipf)";
+        gi.widescreen_supported = 1;
+        gi.has_vsync = 1;
         file = dischi[0][0] ? dischi[0] : nomi_file[0];
-        gi.region = "NTSC";
+        gi.region = "PAL";
         static const char *const lingue[] = { "Italiano", "English" };
         gi.language_labels = lingue;
         gi.num_languages = 2;
@@ -1032,39 +1191,19 @@ int main(int argc, char **argv) {
         gi.tool_run = ripristina_impostazioni;
         gi.tool_restores_defaults = 1;
         /* le opzioni del gioco: valori in impostazioni.ini (vedi leggi_impostazioni) */
-        static const char *const modelli[] = { "A500 (original)", "A4000 (smooth)" };
-        static const char *const immagini[] = { "Automatic", "60 fps", "30 fps", "20 fps", "15 fps", "Original (8 fps)" };
-        static const int vblank[] = { 0, 1, 2, 3, 4, 8 };
-        static const char *const intro[] = { "Show", "Skip" };
         static const char *const si_no[] = { "Off", "On" };
         static const RecompLauncherCHostOption opzioni[] = {
-            { "Amiga model", modelli, 2 },
-            { "Race frame rate", immagini, 6 },
-            { "Intro", intro, 2 },
             { "Debug (log and F11)", si_no, 2 },
         };
-        gi.host_options_title = "F1GP";
+        gi.host_options_title = "Zool";
         gi.host_options = opzioni;
-        gi.num_host_options = 4;
-        for (int i = 0; i < 6; i++) if (vblank[i] == imp.vblank) io.host_option[1] = i;
-        io.host_option[2] = imp.salta_intro;
-        io.host_option[3] = imp.debug;
-        predef.host_option[1] = 0;
-        predef.host_option[2] = 0;
-        predef.host_option[3] = 0;
+        gi.num_host_options = 1;
+        io.host_option[0] = imp.debug;
+        predef.host_option[0] = 0;
         /* i testi del launcher nella lingua scelta */
         static const char *const codici[] = { "it", "en" };
         gi.ui_languages = codici;
         static const char *const testi_it[] = {
-            "Amiga model", "Modello di Amiga",
-            "A500 (original)", "A500 (originale)",
-            "A4000 (smooth)", "A4000 (fluido)",
-            "Race frame rate", "Immagini al secondo in gara",
-            "Automatic", "Automatico",
-            "Original (8 fps)", "Originale (8 fps)",
-            "Intro", "Introduzione",
-            "Show", "Mostra",
-            "Skip", "Salta",
             "Debug (log and F11)", "Debug (registro e F11)",
             "Off", "Spento",
             "On", "Acceso",
@@ -1072,23 +1211,24 @@ int main(int argc, char **argv) {
             "Deletes impostazioni.ini and puts back this launcher's settings.",
             "Cancella impostazioni.ini e rimette le impostazioni di questo launcher.",
             "All settings restored to their defaults.", "Tutte le impostazioni sono tornate come all'inizio.",
-            "The 4 original floppies (.ipf)", "I 4 floppy originali (.ipf)",
-            /* tastiera e joypad funzionano sempre insieme: la scelta dice solo quale pagina si modifica */
+            "The 2 original floppies (.ipf)", "I 2 floppy originali (.ipf)",
             "Input source", "Comandi da modificare",
             "Smooth pixels", "Pixel morbidi",
-            "Full-res 3D", "3D a risoluzione piena",
-            "Left and right buttons are the Amiga mouse buttons. "
-            "Click in the game window to capture the pointer; the middle button or F12 releases it. "
-            "Unbound keys go straight to the Amiga keyboard; a gamepad's left stick moves the pointer.",
-            "Tastiera e joypad funzionano sempre insieme: i comandi si scelgono qui, le altre opzioni nel gioco. "
-            "I tasti non associati vanno alla tastiera dell'Amiga, lo stick sinistro muove anche il puntatore. "
-            "Con \"Use Analog Joystick\" nelle Game Options: stick sinistro sterzo, grilletti gas e freno. "
-            "Clicca nella finestra per catturare il mouse; il tasto centrale o F12 lo liberano.",
+            "Keyboard and gamepad always work together: pick the controls here. "
+            "Jump is joystick up, or the Jump button (by default Alt and the gamepad's B button). "
+            "Options (Space, or Select on the gamepad) opens the game settings from the title screen. "
+            "The left stick works as the joystick too.",
+            "Tastiera e joypad funzionano sempre insieme: i comandi si scelgono qui. "
+            "Il salto e' il joystick in su, o il pulsante Salto (di partenza Alt e il pulsante B del joypad). "
+            "Opzioni (Spazio, o Select del joypad) apre le impostazioni del gioco dal titolo. "
+            "Lo stick sinistro vale anche come joystick.",
             "Disk", "Disco",
-            "Formula One Grand Prix - MicroProse (1991). NTSC version, from the original floppies.\n"
+            "Zool - Gremlin Graphics (1992). AGA version (A1200), from the original floppies, "
+            "with a real 16:9 screen as an option.\n"
             "PC port by static recompilation: SirL0LL0, with Claude.\n"
             "The game's files are not included: they are read from your own floppy images.",
-            "Formula One Grand Prix - MicroProse (1991). Versione NTSC, dai floppy originali.\n"
+            "Zool - Gremlin Graphics (1992). Versione AGA (A1200), dai floppy originali, "
+            "con lo schermo 16:9 vero a scelta.\n"
             "Versione per PC per ricompilazione statica: SirL0LL0, con Claude.\n"
             "I file del gioco non sono inclusi: si leggono dalle tue immagini dei floppy.",
             NULL,
@@ -1096,7 +1236,8 @@ int main(int argc, char **argv) {
         gi.host_text_lang = "it";
         gi.host_text = testi_it;
         gi.credits_text =
-            "Formula One Grand Prix - MicroProse (1991). NTSC version, from the original floppies.\n"
+            "Zool - Gremlin Graphics (1992). AGA version (A1200), from the original floppies, "
+            "with a real 16:9 screen as an option.\n"
             "PC port by static recompilation: SirL0LL0, with Claude.\n"
             "The game's files are not included: they are read from your own floppy images.";
         /* forma del pixel: PAL o NTSC (come su un monitor 4:3) o quadrata */
@@ -1118,10 +1259,9 @@ int main(int argc, char **argv) {
         imp.sensibilita_mouse = io.pointer_sensitivity > 0 ? io.pointer_sensitivity : 100;
         imp.cattura_mouse = io.pointer_capture;
         imp.crt = io.screen_kind >= 0 && io.screen_kind < AMIGA_SCHERMI ? io.screen_kind : 0;
-        imp.cpu = io.host_option[0] ? 1 : 0;
-        imp.vblank = vblank[io.host_option[1] >= 0 && io.host_option[1] < 6 ? io.host_option[1] : 0];
-        imp.salta_intro = io.host_option[2] ? 1 : 0;
-        imp.debug = io.host_option[3] ? 1 : 0;
+        imp.debug = io.host_option[0] ? 1 : 0;
+        imp.formato = io.widescreen ? 1 : 0;
+        imp.vsync = io.vsync >= 1 && io.vsync <= 3 ? io.vsync : VSYNC_ACCESO;
         imp.intera = io.integer_scale ? 1 : 0;
         imp.aspetto = io.aspect_index >= 0 && io.aspect_index < AMIGA_ASPETTI ? io.aspect_index : ASPETTO_PAL;
         imp.sorgente = io.player_src[0] == 2 ? 2 : 1;
@@ -1145,6 +1285,11 @@ int main(int argc, char **argv) {
     }
     g_amiga_salta_intro = imp.salta_intro || getenv("ZOOL_SALTA_INTRO");
     s_imp = imp;
+    if (getenv("AMIGA_FORMATO")) s_imp.formato = atoi(getenv("AMIGA_FORMATO")) != 0;   /* per le prove */
+    g_amiga_formato_largo = s_imp.formato;
+    /* Zool e' un gioco A1200: sempre la CPU veloce (niente voce nel menu ne' chiave in impostazioni.ini);
+     * AMIGA_CPU=0 solo per le prove */
+    imp.cpu = s_imp.cpu = 1;
     if (getenv("AMIGA_CPU")) imp.cpu = s_imp.cpu = atoi(getenv("AMIGA_CPU")) ? 1 : 0;   /* per le prove */
     imposta_cpu(imp.cpu);
     g_amiga_vblank_immagine = imp.vblank;
@@ -1162,7 +1307,11 @@ int main(int argc, char **argv) {
 
     s_senza_finestra = q != NULL;
     s_quadri_max = q ? atol(q) : 0;
-    if (getenv("AMIGA_SCATTA")) s_scatta = atol(getenv("AMIGA_SCATTA"));
+    if (getenv("AMIGA_SCATTA")) {
+        const char *sc = getenv("AMIGA_SCATTA");
+        s_scatta = atol(sc);
+        if (strchr(sc, ':')) s_scatta_da = atol(strchr(sc, ':') + 1);
+    }
     if (getenv("AMIGA_TRACCIA")) {
         const char *t = getenv("AMIGA_TRACCIA");
         if (!strncmp(t, "tutte:", 6)) {
@@ -1235,6 +1384,7 @@ int main(int argc, char **argv) {
             s_tex = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
                                       AMIGA_LARGHEZZA, AMIGA_ALTEZZA);
         }
+        applica_vsync();
     }
     amiga_debug_init(debug || s_senza_finestra, debug && !s_senza_finestra);
     if ((debug && !s_senza_finestra) || getenv("AMIGA_DEBUG_FOTO")) {   /* la copertura delle partite giocate */

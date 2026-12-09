@@ -142,26 +142,61 @@ In gioco (`$A164`):
 - Oggetti: blit cookie-cut larghi 2 o 3 parole (`$B8E2`-`$B9E6`, attesa del blitter a `$B52A`), tile
   dello sfondo copiati a colonne (`$1C6xx`-`$1C8xx`).  Zool e gli sprite: canali hardware.
 
-## Verso il 16:9 (piano)
-Larghezza giusta: a 256 righe PAL (pixel 1,067:1 su un 4:3), 16:9 = 256*16/9/1,067 ≈ 427 colonne →
-**432 px** (27 parole), cioe' 56 px in piu' per lato. Per le 236 righe di gioco basterebbero ~394, ma il
-riferimento e' lo schermo intero.
+## Il motore di gioco (mappa del 08/12)
 
-Cosa vuol dire "16:9 reale" qui: si vede piu' livello ai lati, con nemici e oggetti veri, non bordi
-inventati. Pezzi (come la tappa 4 di F1GP, ma per un motore a tile 2D):
-1. **Runner**: modo largo nel compositore: oltre la DIW legge altre parole a sinistra e a destra dei
-   puntatori dei bitplane (il buffer deve contenerle), sprite fuori dalla finestra normale. Memoria oltre
-   1 MB per i buffer allargati (il runner non ha il limite della chip vera).
-2. **PF1 piu' largo**: buffer da 44 a ~58 byte per riga di piano (432 + 32 di margine). Vuol dire trovare
-   e sostituire in C le routine che: disegnano le colonne/righe di tile quando si scorre (devono riempire
-   le nuove colonne ai lati), mettono e tolgono i bob col blitter (modulo/stride), calcolano gli
-   indirizzi (176 = `$B0`, 132 = `$84`, 44 = `$2C`).
-3. **Telecamera e oggetti**: le finestre di attivazione/ritaglio dei nemici e degli oggetti sono pensate
-   per 320 px: vanno allargate, altrimenti i nemici compaiono dal nulla dentro la parte nuova.
-4. **PF2**: in AGA lo sfondo e' gia' largo 640 px (80 byte per riga): per 432 colonne basta leggerne di
-   piu' (va visto come scorre e dove si ripete).
-5. **HUD e schermate fisse**: al centro, con i lati neri (o allargati se la grafica lo permette).
+**Telecamera**: `$1A2E` X e `$1A30` Y in pixel del mondo (bordo sinistro/alto dello schermo).  Lo sfondo PF2
+scorre a meta' (X/2, Y/2).  Lo scroll fine orizzontale e' `$151A` (4 bit), quello verticale `$151C`.
 
-Prima del 16:9 serve il port che gira a 4:3: runner PAL (313 righe, 50 Hz; quello di F1GP e' NTSC),
-dual playfield e BPLCON1 per playfield, aggancio del trackloader, e poi la mappa delle routine del
-motore (scroll, tile, bob, telecamera, nemici).
+**Primo piano PF1** (`$1C8F4`, scritto nel copper a `$C4D4`):
+- tre buffer da 64 KB: `$72700` (copia di lavoro), `$52700` e `$62700` (i due mostrati, scambiati in
+  `$1A3E`/`$1A42` a ogni immagine).  4 piani interlacciati, 44 byte per piano, **riga 176** (`mulu #$B0`).
+- verticale: buffer circolare di 288 righe (18 tile, `$11F`/`$120`); `$151C` e' la riga in cima, il copper
+  rimette i puntatori al giro (`WAIT` dopo `$FFD7`).
+- orizzontale: si scorre **spostando il puntatore**: `$1522` cresce di 2 byte per ogni colonna di 16 px
+  (il buffer "scivola" nella memoria; i 64 KB lasciano ~14,8 KB di margine = ~7400 colonne).
+- puntatore mostrato = `$1A42` + `$1522` + 1 + (`$11F` - riga) * 176; piani a +`$2C`, `$58`, `$84`;
+  BPL1MOD `$84` nella lista copper (statico a `$C4C8`).
+
+**Tile** (`$1C72E` posizione, `$1C798` un tile): 16x16, 4 piani, 128 byte, grafica da `$25920` +
+indice*128; mappa a colonne (un byte per tile) da `($2341C)+12`, `$1A26` = colonna*W, `$1A2A` = riga,
+W = altezza della mappa in tile (scritta nelle istruzioni, vedi sopra).  Ogni tile e' un blit (BLTSIZE
+`$1001` = 64 righe x 1 parola, D mod `$2A` = 42: le 4 righe di piano interlacciate da 44 byte) ripetuto nei
+tre buffer.
+- verso destra (`$1C4D8`): nuova colonna 21 (`$1C65E`, `moveq #$15`) presa dalla mappa a +W*21
+  (immediato `$1C680` = W*`$15`, scritto da `$E958`), `$1522` += 2.  Verso sinistra la colonna 0.
+- verso il basso/l'alto (`$1C6AE`, `$1C6F6`): una riga di 22 tile (`moveq #$15`).
+- schermata intera all'inizio: `$1C614`.
+
+**Oggetti** (`$B570`-`$B9E6`): blit cookie-cut nei due buffer, ritagliati su una finestra di 352 px
+(`D6 = x + $160 - camera X`, confronti `$150`/`$160`/`$2B0`/`$2C0`), riga 176 (`$B7A6`...).  Sono "vivi"
+solo vicino alla telecamera (`$1AB8A`: `$64`/`$C8` in X, `$96`/`$12C` in Y; immediati riscritti).
+Zool e' uno sprite hardware.  **HUD**: righe `$2C`-`$3B`, buffer suo a `$2342E`.
+
+## Verso il 16:9 (piano, 08/12)
+Larghezza: 256 righe PAL con pixel 1,067:1 -> 16:9 = 427 colonne -> **432 px = 27 parole** (56 px in piu' per
+lato).  Con la parola dello scroll fine il fetch e' di 28 parole = **56 byte per piano, riga 224**.
+
+### Strada scelta: il gioco disegna davvero lo schermo largo
+Il gioco stesso deve disegnare tile e oggetti nelle colonne nuove, con nemici vivi e collisioni: e' l'unico
+modo per un 16:9 "vero".  Pezzi, in ordine:
+
+1. **Runner, schermo largo** (`g_amiga_largo` = 112 px): il compositore legge 28 parole invece di 22 e
+   allarga la finestra di 56 px per lato; l'HUD (righe prima del gioco) resta al centro; PF2 (sfondo da 640 px,
+   che si ripete ogni 320) si legge a giro dentro la sua riga quando il fetch la supera.  Finestra e
+   presentazione OpenGL a 16:9.
+2. **Buffer PF1 piu' larghi**: tre buffer nuovi oltre 1 MB (la memoria del runner cresce a 2 MB), riga 224,
+   piani a +56/112/168, BPL1MOD 168.  I siti con 176/44/42/`$84` (motore dei tile, oggetti, copper) diventano
+   immediati variabili (`immediato_variabile`) e in modo largo il port li riscrive in memoria all'avvio: lo
+   stesso eseguibile fa 4:3 e 16:9, e in 4:3 resta identico (verifica con `tools/confronta_interprete.py`).
+3. **Motore dei tile**: 27 colonne (+1) invece di 21 (+1): `moveq #$15` -> `#$1A` per colonne/righe,
+   W*21 -> W*26 (`$E956 mulu #$15`), schermata iniziale, mod dei blit 42 -> 54.
+4. **Telecamera**: la X della telecamera spostata di 56 px a sinistra, cosi' Zool resta al centro dello schermo
+   largo; da trovare dove il gioco centra la telecamera su Zool e i bordi della mappa (inizio e fine livello).
+5. **Oggetti**: finestra di ritaglio da 352 a 464 px (`$150`, `$160`, `$2B0`, `$2C0`), finestra di attivazione
+   allargata di 56 px per lato (`$1AB96`/`$1ABA4` e la loro versione larga a `$1206E`).
+6. **Sprite**: Zool resta al centro; gli altri sprite (da verificare quali) con HSTART oltre `$1FF` hanno
+   bisogno di un bit in piu' (aggancio dove il gioco scrive le parole di controllo).
+7. **Schermate fisse** (titolo, menu, "get ready"): al centro con i lati neri.
+
+Rischi: altre costanti di larghezza sparse (cercarle con il disassemblato e con le prove in modo largo),
+codice automodificante gia' noto da riscrivere anche in modo largo, livelli speciali (bonus, boss).

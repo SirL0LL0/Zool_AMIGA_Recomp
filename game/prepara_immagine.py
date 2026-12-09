@@ -57,8 +57,9 @@ def costruisci(cartella_dischi):
 
 
 def main():
-    cartella = sys.argv[1] if len(sys.argv) > 1 else os.path.join("build", "dischi")
-    uscita = sys.argv[2] if len(sys.argv) > 2 else os.path.join("build", "zool_mem.bin")
+    argomenti = [x for x in sys.argv[1:] if not x.startswith("--")]
+    cartella = argomenti[0] if argomenti else os.path.join("build", "dischi")
+    uscita = argomenti[1] if len(argomenti) > 1 else os.path.join("build", "zool_mem.bin")
     mem, lung = costruisci(cartella)
     os.makedirs(os.path.dirname(uscita) or ".", exist_ok=True)
     with open(uscita, "wb") as f:

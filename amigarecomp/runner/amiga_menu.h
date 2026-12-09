@@ -1,4 +1,4 @@
-/* amiga_menu.h - il menu in gioco (F1 o Start del joypad): il gioco si ferma,
+/* amiga_menu.h - il menu in gioco (Esc, Pausa o Start del joypad): il gioco si ferma,
  * sopra l'immagine compare un elenco di voci. Le voci le registrano il runner
  * (schermo, volume, uscita) e il gioco (salvataggi, trucchi). */
 #ifndef AMIGA_MENU_H
@@ -25,6 +25,8 @@ void amiga_menu_apri(void);
 void amiga_menu_chiudi(void);
 /* una riga di stato in fondo, per qualche secondo */
 void amiga_menu_avviso(const char *testo);
+/* l'avviso anche a menu chiuso (sopra il quadro del gioco) */
+void amiga_menu_disegna_avviso(uint32_t *q, int L, int A);
 /* con il menu aperto ogni evento passa da qui; 1 = usato */
 int  amiga_menu_evento(const SDL_Event *ev);
 /* disegna il menu sopra una copia del quadro (larghezza x altezza, ARGB) */

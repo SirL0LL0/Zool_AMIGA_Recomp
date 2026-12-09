@@ -63,6 +63,23 @@ string(REPLACE "${CG_ANCORA_IMM}"
                              : \"m68k_read16(0x%08Xu)\", ext_addr); }
                 break;
             }" CG_TESTO "${CG_TESTO}")
+# ...e quello di addi/subi/cmpi (emit_alui_arith e MN_CMPI), per gli stessi siti: le righe
+# che stampano la costante con 0x%Xu (controllate: se il generatore cambia, errore)
+function(cg_sostituisci CG_V CG_N)
+    string(FIND "${CG_TESTO}" "${CG_V}" CG_POS_V)
+    if(CG_POS_V EQUAL -1)
+        message(FATAL_ERROR "code_generator.c e' cambiato: rivedere gli immediati variabili di addi/subi/cmpi")
+    endif()
+    string(REPLACE "${CG_V}" "${CG_N}" CG_TESTO "${CG_TESTO}")
+    set(CG_TESTO "${CG_TESTO}" PARENT_SCOPE)
+endfunction()
+cg_sostituisci([=[%s (%s)0x%Xu);\n",]=] [=[%s (%s)%s);\n",]=])
+cg_sostituisci([=[ct, ct, src_expr, op, ct, imm);]=] [=[ct, ct, src_expr, op, ct, immediato_c(addr, sz, imm));]=])
+cg_sostituisci([=[- (%s)0x%Xu);\n",]=] [=[- (%s)%s);\n",]=])
+cg_sostituisci("\n                ct, res, ct, ct, src_expr, ct, imm);"
+               "\n                ct, res, ct, ct, src_expr, ct, immediato_c(addr, sz, imm));")
+cg_sostituisci([=[snprintf(db, sizeof(db), "(%s)0x%Xu", ct, imm);]=]
+               [=[snprintf(db, sizeof(db), "(%s)%s", ct, immediato_c(addr, sz, imm));]=])
 set(CG_COPIA "${CMAKE_CURRENT_BINARY_DIR}/code_generator_f1gp.c")
 file(WRITE "${CG_COPIA}.nuovo" "#include \"salti_calcolati.h\"\n${CG_TESTO}")
 configure_file("${CG_COPIA}.nuovo" "${CG_COPIA}" COPYONLY)

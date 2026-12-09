@@ -421,7 +421,20 @@ static void sprite_riga(int riga) {
 }
 
 /* strato di ogni pixel della riga: 0 sfondo, 1 PF1, 2 PF2 davanti */
-static uint8_t s_strato[AMIGA_LARGHEZZA];
+static uint8_t s_strato_mem[AMIGA_LARGHEZZA];
+static uint8_t *s_strato = s_strato_mem;   /* spostato di g_amiga_largo: indice = x del gioco */
+
+/* ------------------------------------------------------------ schermo largo (16:9)
+ * g_amiga_largo = pixel in piu' per lato (0 = spento).  Tutte le righe si spostano a destra di
+ * g_amiga_largo nel framebuffer (le schermate normali restano al centro); sulle righe per cui
+ * g_amiga_riga_larga() dice 1 i bitplane si leggono da g_amiga_largo/16 parole prima del
+ * puntatore e per altrettante parole in piu' dopo, e la finestra si allarga dai due lati.
+ * Il gioco deve aver preparato i dati (riga piu' lunga, modulo giusto).  PF2 con
+ * g_amiga_pf2_riga > 0: i piani pari si leggono a giro dentro la loro riga (sfondo che si ripete
+ * ogni g_amiga_pf2_periodo byte; le righe sono allineate a g_amiga_pf2_riga dall'indirizzo 0). */
+int g_amiga_largo;
+int (*g_amiga_riga_larga)(int riga);
+int g_amiga_pf2_riga, g_amiga_pf2_periodo;
 static int s_solo_pf;                /* AMIGA_SOLO_PF=1 o 2: si vede un playfield solo */
 
 static void sprite_disegna(uint32_t *out, int h0, int dbl) {
@@ -436,7 +449,7 @@ static void sprite_disegna(uint32_t *out, int h0, int dbl) {
             if (!s->attivo || (unito && lato == 0)) continue;
             for (int i = 0; i < 16; i++) {
                 int x = s->hstart + i - h0;
-                if (x < 0 || x >= AMIGA_LARGHEZZA) continue;
+                if (x < -g_amiga_largo || x >= AMIGA_LARGHEZZA - g_amiga_largo) continue;
                 int c, indice;
                 if (unito) {
                     c = ((p->a >> (15 - i)) & 1) | ((p->b >> (15 - i)) & 1) << 1;
@@ -472,6 +485,9 @@ static void disegna(void) {
     int attesa = -1, fermo = 0;
     uint32_t pt[8] = {0};
     sprite_inizio_quadro();
+    /* L'origine dei pixel e' la finestra della prima riga mostrata: DIWSTRT cambiato a meta' schermo fa
+     * solo da maschera (come sull'hardware: la posizione la decidono fetch e scroll) */
+    int v0_rif = -1, h0_rif = 0;
     for (int riga = 0; riga < (int)AMIGA_RIGHE_QUADRO; riga++) {
         while (!fermo) {
             if (attesa >= 0) { if (riga < attesa) break; attesa = -1; }
@@ -504,9 +520,14 @@ static void disegna(void) {
         int v0 = diw >> 8, v1 = (diwstop >> 8) | ((diwstop & 0x8000) ? 0 : 0x100);
         int h0 = diw & 0xFF, h1 = (diwstop & 0xFF) | 0x100;
         if (v1 - v0 >= 64) s_altezza_visibile = v1 - v0 < AMIGA_ALTEZZA ? v1 - v0 : AMIGA_ALTEZZA;
-        if (h1 - h0 >= 64) s_larghezza_visibile = h1 - h0 < AMIGA_LARGHEZZA ? h1 - h0 : AMIGA_LARGHEZZA;
+        if (h1 - h0 >= 64) s_larghezza_visibile = h1 - h0 < AMIGA_LARGHEZZA - 2 * g_amiga_largo ? h1 - h0 : AMIGA_LARGHEZZA - 2 * g_amiga_largo;
         if (riga < v0 || riga >= v1) continue;
-        int y = riga - v0;
+        if (v0_rif < 0) { v0_rif = v0; h0_rif = h0; }
+        /* la finestra di questa riga: un inizio prima del sincronismo ($18) non apre mai la finestra
+         * (Zool: la scritta del titolo lampeggia con DIWSTRT $3001 / $3081) */
+        int apre = h0 < 0x18 ? 0x7FFF : h0 - h0_rif;
+        h0 = h0_rif;
+        int y = riga - v0_rif;
         uint16_t con0 = s_custom[0x100 / 2], con1 = s_custom[0x102 / 2], con2 = s_custom[0x104 / 2];
         uint16_t con3 = s_custom[0x106 / 2];
         int piani = (con0 >> 12) & 7;
@@ -532,25 +553,39 @@ static void disegna(void) {
         int parole = hires ? (de - ds) / 4 + 2 : (de - ds) / 8 + 1;
         int bit_riga = parole * 16;
         int primo = ds * 2 + 17 - h0;      /* colonna del framebuffer del primo pixel letto */
-        if (y < AMIGA_ALTEZZA) {
+        if (y >= 0 && y < AMIGA_ALTEZZA) {
             s_riga_piano0[y] = pt[0];
             uint32_t *out = &s_quadro[y * AMIGA_LARGHEZZA];
-            int largo = h1 - h0 < AMIGA_LARGHEZZA ? h1 - h0 : AMIGA_LARGHEZZA;
+            int largo = h1 - h0 < AMIGA_LARGHEZZA - 2 * g_amiga_largo ? h1 - h0 : AMIGA_LARGHEZZA - 2 * g_amiga_largo;
+            /* schermo largo: le colonne in piu' di questa riga e i byte letti prima del puntatore */
+            int lr = g_amiga_largo && g_amiga_riga_larga && g_amiga_riga_larga(riga) ? g_amiga_largo : 0;
+            int extra_byte = lr / 8, extra_bit = extra_byte * 8;
+            int bit_riga_l = bit_riga + 2 * extra_bit;
+            out += g_amiga_largo;
             uint16_t tenuto = s_custom[0x180 / 2];
             uint32_t *marchi = &s_marchi_quadro[y * AMIGA_LARGHEZZA];
-            memset(s_strato, 0, sizeof s_strato);
-            for (int x = 0; x < largo; x++) {
+            memset(s_strato_mem, 0, sizeof s_strato_mem);
+            s_strato = s_strato_mem + g_amiga_largo;
+            marchi += g_amiga_largo;
+            for (int x = -lr; x < largo + lr; x++) {
                 int col = 0;
                 uint32_t marchio = 0;
                 for (int p = 0; p < piani; p++) {
                     int scroll = (p & 1) ? (con1 >> 4) & 15 : con1 & 15;
-                    int i = hires ? (x - primo) * 2 - scroll : x - primo - scroll;
-                    if (i < 0 || i >= bit_riga) continue;
+                    int i = (hires ? (x - primo) * 2 - scroll : x - primo - scroll) + extra_bit;
+                    if (i < 0 || i >= bit_riga_l) continue;
                     if (p >= piani_dma) {                    /* piano senza DMA: BPLxDAT */
                         col |= ((dat_fisso[p - 4] >> (15 - (i & 15))) & 1) << p;
                         continue;
                     }
-                    uint32_t a = (pt[p] & ~1u) + (uint32_t)(i >> 3);   /* i puntatori sono a parole */
+                    uint32_t a = (pt[p] & ~1u) - (uint32_t)extra_byte + (uint32_t)(i >> 3);   /* i puntatori sono a parole */
+                    if (lr && dbl && (p & 1) && g_amiga_pf2_riga > 0) {   /* PF2 a giro nella sua riga */
+                        uint32_t base = ((pt[p] & ~1u) / (uint32_t)g_amiga_pf2_riga) * (uint32_t)g_amiga_pf2_riga;
+                        int o = (int)((pt[p] & ~1u) - base) - extra_byte + (i >> 3);
+                        while (o < 0) o += g_amiga_pf2_periodo;
+                        while (o >= g_amiga_pf2_riga) o -= g_amiga_pf2_periodo;
+                        a = base + (uint32_t)o;
+                    }
                     uint8_t b = a < g_amiga_mem_size ? g_amiga_mem[a] : 0;
                     col |= ((b >> (7 - (i & 7))) & 1) << p;
                     if (g_amiga_marchi && a < g_amiga_mem_size && g_amiga_marchi[a] > marchio) marchio = g_amiga_marchi[a];
@@ -584,8 +619,13 @@ static void disegna(void) {
                 }
             }
             sprite_disegna(out, h0, dbl);
+            if (apre > 0)                                  /* finestra aperta piu' a destra o chiusa */
+                for (int x = -lr; x < largo + lr && x < apre; x++) out[x] = s_tavolozza[0];
         }
-        for (int p = 0; p < piani_dma; p++) pt[p] += (uint32_t)(parole * 2 + ((p & 1) ? mod2 : mod1));
+        {   /* sulle righe larghe il fetch e' di 2*extra parole in piu' (il gioco ha il modulo giusto) */
+            int extra_parole = g_amiga_largo && g_amiga_riga_larga && riga >= v0 && riga < v1 && g_amiga_riga_larga(riga) ? g_amiga_largo / 16 * 2 : 0;
+            for (int p = 0; p < piani_dma; p++) pt[p] += (uint32_t)((parole + extra_parole) * 2 + ((p & 1) ? mod2 : mod1));
+        }
     }
 }
 
@@ -650,7 +690,7 @@ int amiga_hw_riga_di(uint32_t a) {
 
 const uint32_t *amiga_hw_marchi_quadro(void) { return g_amiga_marchi ? s_marchi_quadro : NULL; }
 int amiga_hw_altezza_visibile(void) { return s_altezza_visibile; }
-int amiga_hw_larghezza_visibile(void) { return s_larghezza_visibile; }
+int amiga_hw_larghezza_visibile(void) { return s_larghezza_visibile + 2 * g_amiga_largo; }
 
 void amiga_hw_tasto(uint8_t raw, int rilasciato) {
     if (s_n_tasti < (int)sizeof s_tasti) s_tasti[s_n_tasti++] = (uint8_t)(raw | (rilasciato ? 0x80 : 0));
@@ -671,4 +711,19 @@ void amiga_hw_stato(uint16_t *dmacon, uint16_t *intena, uint16_t *intreq, uint8_
     *dmacon = s_dmacon; *intena = s_intena; *intreq = s_intreq;
     uint8_t m, cra, crb; uint16_t ta, tb;
     amiga_cia_stato(0, &m, icr, &cra, &crb, &ta, &tb);
+}
+
+/* ------------------------------------------------------------ savestate */
+#include "amiga_stato.h"
+void amiga_hw_stato_dati(amiga_stato_t *s) {
+    AMIGA_STATO_VAR(s, s_custom);
+    AMIGA_STATO_VAR(s, s_dmacon); AMIGA_STATO_VAR(s, s_intena); AMIGA_STATO_VAR(s, s_intreq);
+    AMIGA_STATO_VAR(s, s_quadri);
+    AMIGA_STATO_VAR(s, s_blit_zero);
+    AMIGA_STATO_VAR(s, s_altezza_visibile); AMIGA_STATO_VAR(s, s_larghezza_visibile);
+    AMIGA_STATO_VAR(s, s_tavolozza);
+    AMIGA_STATO_VAR(s, s_spr);
+    AMIGA_STATO_VAR(s, g_amiga_largo);
+    AMIGA_STATO_VAR(s, g_amiga_pf2_riga); AMIGA_STATO_VAR(s, g_amiga_pf2_periodo);
+    if (s->carica) s_n_tasti = 0;
 }

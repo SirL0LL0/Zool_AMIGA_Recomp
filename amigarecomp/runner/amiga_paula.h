@@ -8,3 +8,5 @@ void amiga_paula_avanza(uint64_t cicli_cpu);             /* genera fino a questo
 void amiga_paula_registro(uint32_t offset, uint16_t v);  /* AUDx* ($0A0-$0DA) */
 void amiga_paula_dmacon(uint16_t prima, uint16_t dopo);
 int  amiga_paula_prendi(int16_t **campioni);             /* campioni stereo pronti, poi azzera */
+/* il gioco aggiunge audio suo (musica) ai campioni del quadro: n stereo a 48 kHz, volume in percento */
+extern void (*g_amiga_audio_extra)(int16_t *buf, int n, int volume);
