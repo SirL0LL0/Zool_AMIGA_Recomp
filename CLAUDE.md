@@ -13,8 +13,7 @@ toolchain `%LOCALAPPDATA%\retcomm\toolchains\cmake-clang-v1\latest\bin`).
 Base: **SirL0LL0/FormulaOneGrandPrix_Amiga** (privato; `amigarecomp/` copiato dal suo main del 07/12):
 e' il runner con piu' hardware (copper, bitplane EHB/HAM, sprite, blitter con linee e riempimento,
 Paula, CIA) e il campo visivo largo (tappa 4). Altri riferimenti: RockStarAteMyHamsterRecomp (gioco senza
-sistema operativo, `%USERPROFILE%\Downloads\RAMH traduzione`), TotalChaosAGA711Recomp
-(`%USERPROFILE%\Downloads\VERSIONI CHAOS\TotalChaosV7.11\TotalChaosAGA711Recomp`, il runner piu' recente).
+sistema operativo), TotalChaosAGA711Recomp (il runner piu' recente).
 
 ## Struttura
 - `Dischi_Originali/` — i due IPF (dell'utente, ignorati da git: mai nel repository).
@@ -36,7 +35,7 @@ sistema operativo, `%USERPROFILE%\Downloads\RAMH traduzione`), TotalChaosAGA711R
 ```
 python -I tools/zool_disco.py Dischi_Originali build/dischi
 python -I game/prepara_immagine.py
-$env:PATH="%LOCALAPPDATA%\retcomm\toolchains\cmake-clang-v1\latest\bin;$env:PATH"
+$env:PATH="$env:LOCALAPPDATA\retcomm\toolchains\cmake-clang-v1\latest\bin;$env:PATH"
 cmake -S . -B build/cmake -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
 cmake --build build/cmake
 ```
@@ -45,7 +44,7 @@ Prove senza finestra (da `build/cmake`, i dischi in `../dischi` o `ZOOL_DISCHI`)
 `AMIGA_TRACCIA=tutte:da:a` (ogni chiamata), `AMIGA_LOG_LETTURE=da:a` (letture di chip e CIA),
 `ZOOL_LOG_DISCO=1`, `ZOOL_COPPER=quadro` (lista copper attiva). Con fuoco a 2550 e 4000 si arriva in gioco
 (area 1.1). `AMIGA_CPU=0` (A500) si ferma nell'avvio: da capire.
-Disassembler: `%USERPROFILE%\Downloads\VERSIONI CHAOS\ChaosV2.5d\Recomp\build\dis68k.exe <img> <base> <da> <a> 68000`.
+Disassembler: `dis68k.exe <img> <base> <da> <a> 68000` (variabile DIS68K per tools/trova_istruzioni.py; SDL2: -DZOOL_SDL2_DIR o SDL2_DIR).
 
 ## Stato (08/12/2026)
 Primo avvio fatto (commit 032d20a): intro, titolo, cambio disco, area 1.1 giocabile.

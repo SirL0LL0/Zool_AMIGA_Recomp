@@ -6,11 +6,12 @@ Per ogni coppia (indirizzo AGA esadecimale, spostamento previsto esadecimale con
 l'istruzione AGA e cerca nell'altra immagine, entro $100 byte dal punto previsto, un'istruzione con lo
 stesso testo (gli indirizzi assoluti non contano: si confronta il mnemonico e gli immediati).  Stampa
 il punto trovato o le istruzioni vicine se non c'e' (per esempio un immediato diventato una variabile)."""
+import os
 import re
 import subprocess
 import sys
 
-DIS = __import__("os").environ.get("DIS68K", "dis68k")
+DIS = os.environ.get("DIS68K", "dis68k")   # the disassembler (environment variable DIS68K)
 
 
 def disasm(img, da, a, cpu):

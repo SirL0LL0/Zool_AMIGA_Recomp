@@ -17,7 +17,10 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
 set(ZOOL_SDL2_DIR "$ENV{SDL2_DIR}" CACHE PATH
-    "Pacchetto di sviluppo SDL2 (include/ e lib/x64/)")
+    "SDL2 development package (include/ and lib/x64/): -DZOOL_SDL2_DIR=... or the SDL2_DIR environment variable")
+if(NOT ZOOL_SDL2_DIR)
+    message(FATAL_ERROR "Set ZOOL_SDL2_DIR (or SDL2_DIR) to the SDL2 development package (SDL2-devel-2.x-mingw or -VC)")
+endif()
 option(ZOOL_LAUNCHER "Launcher recomp-ui all'avvio" ON)
 set(ZOOL_IMAGE "${CMAKE_SOURCE_DIR}/build/zool_mem.bin" CACHE FILEPATH
     "Immagine di memoria preparata da game/prepara_immagine.py")
