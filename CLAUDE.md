@@ -1,6 +1,7 @@
 # Zool_AMIGA_Recomp — Zool (Amiga, Gremlin 1992) ricompilato per PC, con 16:9 vero
 
-Note per Claude, iniziate il 07/12/2026. Rispondi in italiano. Commit in italiano, brevi, senza prefissi.
+Note per Claude, iniziate il 07/12/2026. Rispondi in italiano. Nel repository solo inglese (commit, README, note delle release): commit brevi, senza prefissi.
+Repository: https://github.com/SirL0LL0/Zool_AMIGA_Recomp (pubblico), release v1.0 del 10/12/2026 (zip win64: exe, SDL2.dll, assets, README.txt).
 
 ## Cos'e'
 Port per ricompilazione statica di **Zool AGA** (A1200, 2 floppy: lo dicono la lista copper del gioco, con
