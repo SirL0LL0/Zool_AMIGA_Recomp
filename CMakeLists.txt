@@ -180,6 +180,7 @@ add_executable(ZoolRecomp
     game/zool_dischi.c
     game/zool_ecs_immagine.c
     game/zool_ecs.c
+    game/zool_indirizzi.c
     game/zool_cd32.c
     game/zool_cd32_disco.c
     game/zool_trucchi.c

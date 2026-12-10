@@ -21,6 +21,15 @@ level_modes    = []
 
 # Agganci (kind = "game_hook", game/zool_cd32.c):
 # il jsr automodificato del VBlank a $2ABD4: l'aggancio all'ingresso della destinazione dell'immagine
+# il nome nei record: attesa della riga 256 e cancellazione (zool_record_aggancio)
+[[widescreen_site]]
+addr = 0x02E894
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x02E8A0
+kind = "game_hook"
+
 [[widescreen_site]]
 addr = 0x03538C
 kind = "game_hook"
@@ -36,6 +45,51 @@ kind = "game_hook"
 
 [[widescreen_site]]
 addr = 0x03CC60
+kind = "game_hook"
+
+# partita nuova, dopo move.w $25B14,$20450 (AGA $6CAE): il mondo dei trucchi
+[[widescreen_site]]
+addr = 0x025D7C
+kind = "game_hook"
+
+# oggetti a 50 al secondo e savestate: l'attesa del VBlank ($25F48, jsr $2B2EC), lo scambio dei buffer,
+# l'inizio del disegno degli oggetti (AGA $6DB0, $6DB6, $BA1C)
+[[widescreen_site]]
+addr = 0x025F48
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x025F4E
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x02B7E4
+kind = "game_hook"
+
+# 16:9 (game/zool_spec.c): le routine del motore dei tile in C (colonne a sinistra e a destra, righe in cima e
+# in fondo, la schermata intera) e il giro dell'anello (AGA $1C614, $1C65E, $1C6F6, $1C6AE, $1CC4A, $1CC0E)
+[[widescreen_site]]
+addr = 0x03CD98
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CDE0
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CF2E
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CE84
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03D4BC
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03D472
 kind = "game_hook"
 
 [functions]

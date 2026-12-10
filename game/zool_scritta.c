@@ -5,7 +5,9 @@
  * byte, puntatori nella lista a $85AA/$85AE...), righe 83-91, lettere di 3 pixel + 1 di spazio: il
  * colore 6 e' la lettera, il 4 l'ombra sotto, intorno la fascia (colori E/F).  Niente grafica del gioco
  * qui: a ogni quadro del titolo, se la zona e' quella originale (CRC), si prendono le lettere dalla
- * scritta stessa, si aggiunge una L nello stesso stile e si riscrive la zona. */
+ * scritta stessa, si aggiunge una L nello stesso stile e si riscrive la zona.
+ * ECS: la stessa grafica (stesso CRC), lista copper del titolo $8862, puntatori a $888C/$8890...
+ * (piani contigui da $70000).  Il CD32 non ha la scritta (la lista non e' mai questa). */
 #include <stdint.h>
 #include <string.h>
 #include "genesis_runtime.h"
@@ -20,15 +22,18 @@
 #define CRC_VECCHIA 0xA3A227E8u
 
 uint16_t amiga_hw_registro(uint32_t off);
+int zool_ecs(void);
 
+static uint32_t lista(void) { return zool_ecs() ? 0x8862u : 0x8580u; }
 static uint32_t piano(int p) {
-    return (uint32_t)m68k_read16(0x85AAu + 8u * (uint32_t)p) << 16 | m68k_read16(0x85AEu + 8u * (uint32_t)p);
+    uint32_t a = (zool_ecs() ? 0x888Cu : 0x85AAu) + 8u * (uint32_t)p;   /* BPLxPTH, poi BPLxPTL a +4 */
+    return (uint32_t)m68k_read16(a) << 16 | m68k_read16(a + 4u);
 }
 
 static int testo(int c) { return c == 4 || c == 6; }
 
 void zool_scritta_titolo(void) {
-    if (((uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82)) != 0x8580u) return;
+    if (((uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82)) != lista()) return;
     uint8_t raw[4 * RIGHE * NBYTE];
     for (int p = 0, k = 0; p < 4; p++)
         for (int r = 0; r < RIGHE; r++)

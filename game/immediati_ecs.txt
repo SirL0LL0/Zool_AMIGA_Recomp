@@ -16,6 +16,64 @@
 
 # il disegno degli oggetti in due larghezze (2 o 3 parole): $B3E8/$B41E riscrivono moduli e scorrimenti
 00B6E0   move.w #n,BLTAFWM
+00B6F0   move.w #n,BLTBMOD ($B6F2: $FFFE, $FFFC per gli oggetti tagliati a $B6A8)
+00B6F8   move.w #n,BLTAMOD ($B6FA)
 00B712   move.w #n,BLTCMOD ($B714: $AA o $AC)
 00B71A   move.w #n,BLTDMOD ($B71C)
 00B7B4   move.w #n,BLTSIZE
+
+# 16:9: le costanti della larghezza e dei buffer (tabella LARGO_ECS in game/zool_spec.c)
+01C9C0  mulu.w #$B0
+01CADC  mulu.w #$B0
+01CBCA  mulu.w #$B0
+00B5CC  mulu.w #$B0
+00B5E6  mulu.w #$B0
+00B5FE  mulu.w #$B0
+01CBDE  addi.l: piani
+01CBF0  addi.l
+01CC02  addi.l
+01CC14  addi.l
+01CC3E  addi.l
+01CC48  addi.l
+01CC52  addi.l
+01CC5C  addi.l
+01C9DA  BLTDMOD dei tile
+01CB02  BLTDMOD dei tile
+00B4E8  oggetti: addi.w #$84,D7
+00B3F0  oggetti: move.w #$AA
+00B3F8
+00B426  oggetti: move.w #$AC
+00B42E
+00B4B6
+00B4BE
+00B46E  ritaglio: cmpi.l
+00B478
+00B488
+00B492
+00B89E  ripristino: subi.w #$84
+00B8AC
+00B624  oggetti: subi.w #$B0,D7
+00B7C8  oggetti: addi.l #$2C,D2
+0124FC  attivazione: move.w #n,$1ADD8
+012504
+012512
+01251A
+007424  buffer: move.l #$52700,$211C
+00742E
+007438
+007444
+007450
+007CCA
+007CD4
+007D22
+007D28
+007D2E  move.w #$3180,D0 (pulizia dei buffer)
+00912E
+009138
+01138E
+00B7DE  cmpi.l #$62700,$2120
+00B856
+00B882  move.l #$72700,D4
+01C912  movea.l #$72700,A0
+01C992
+01CA3A  suba.l #$72700,A0

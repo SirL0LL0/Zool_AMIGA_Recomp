@@ -389,9 +389,16 @@ typedef struct {
     uint16_t a, b;
     int man, man_dati, man_h, n_copie;              /* manuale: armato, DATA scritto dopo POS, HSTART */
     uint16_t man_a, man_b;
-    struct { int h; uint16_t a, b; } copie[SPRITE_COPIE];
+    uint32_t man_col[3];            /* i colori 1-3 quando e' stato scritto DATA (il punto della riga) */
+    int man_tardi;                  /* scritto quando il pennello aveva gia' passato HSTART: dalla riga dopo */
+    struct { int h, tardi; uint16_t a, b; uint32_t col[3]; } copie[SPRITE_COPIE];
 } canale_sprite_t;
 static canale_sprite_t s_spr[8];
+/* dove e' il pennello in questa riga, in pixel lores (2 per unita' di HP), dall'ultimo WAIT del copper
+ * piu' 8 per ogni MOVE dopo:
+ * uno sprite manuale armato a sinistra di qui si vede solo dalla riga dopo (Zool ECS: a fine riga il
+ * copper prepara le prime cifre del punteggio per la riga seguente) */
+static int s_pennello;
 
 static void sprite_inizio_quadro(void) {
     for (int n = 0; n < 8; n++) {
@@ -400,29 +407,60 @@ static void sprite_inizio_quadro(void) {
     }
 }
 
+/* I colori 1-3 di uno sprite manuale adesso: il copper li cambia spesso piu' avanti nella stessa riga,
+ * dopo che lo sprite e' passato (Zool ECS: le cifre del punteggio, poi i colori del gioco a fine riga).
+ * Si prendono quando si scrive DATA e, per lo sprite che resta armato, all'inizio di ogni riga. */
+static void sprite_colori_attuali(canale_sprite_t *s, int n) {
+    uint16_t con4 = g_amiga_aga ? s_custom[0x10C / 2] : 0x0011;
+    int base = (n & 1) ? (con4 & 15) * 16 : ((con4 >> 4) & 15) * 16;
+    for (int c = 0; c < 3; c++) s->man_col[c] = s_tavolozza[(base + (n / 2) * 4 + c + 1) & 255];
+}
+
 /* il copper o la CPU hanno scritto SPRxPOS/CTL/DATA/DATB (sprite manuali) */
 static void sprite_registro(uint32_t off, uint16_t v) {
     canale_sprite_t *s = &s_spr[(off - 0x140) / 8];
     switch (off & 7) {
+    case 4:
+        /* DATA quando il pennello ha gia' passato lo sprite armato: quello che c'era si e' visto */
+        if (s->man && !s->man_tardi && s_pennello > s->man_h + 16 && s->n_copie < SPRITE_COPIE) {
+            s->copie[s->n_copie].h = s->man_h;
+            s->copie[s->n_copie].a = s->man_a;
+            s->copie[s->n_copie].b = s->man_b;
+            s->copie[s->n_copie].tardi = 0;
+            memcpy(s->copie[s->n_copie].col, s->man_col, sizeof s->man_col);
+            s->n_copie++;
+        }
+        s->man_a = v; s->man = 1; s->man_dati = 1;
+        s->man_tardi = s_pennello > s->man_h;
+        sprite_colori_attuali(s, (int)(off - 0x140) / 8);
+        break;
     case 0:                                          /* POS: la copia di prima resta in questa riga */
         if (s->man && s->man_dati && s->n_copie < SPRITE_COPIE) {
             s->copie[s->n_copie].h = s->man_h;
             s->copie[s->n_copie].a = s->man_a;
             s->copie[s->n_copie].b = s->man_b;
+            s->copie[s->n_copie].tardi = s->man_tardi;
+            memcpy(s->copie[s->n_copie].col, s->man_col, sizeof s->man_col);
             s->n_copie++;
         }
         s->man_dati = 0;
         s->man_h = ((v & 0xFF) << 1) | (s->man_h & 1);
+        s->man_tardi = s_pennello > s->man_h;
         break;
     case 2: s->man_h = (s->man_h & ~1) | (v & 1); s->man = 0; s->man_dati = 0; break;   /* CTL: spento */
-    case 4: s->man_a = v; s->man = 1; s->man_dati = 1; break;                          /* DATA: armato */
     case 6: s->man_b = v; break;
     }
 }
 
 /* una nuova riga: le copie della riga prima sono gia' disegnate */
 static void sprite_nuova_riga(void) {
-    for (int n = 0; n < 8; n++) { s_spr[n].n_copie = 0; s_spr[n].man_dati = 0; }
+    for (int n = 0; n < 8; n++) {
+        /* armato troppo tardi nella riga prima: in questa si vede, ed e' una copia se il copper lo sposta */
+        s_spr[n].n_copie = 0;
+        s_spr[n].man_dati = s_spr[n].man && s_spr[n].man_tardi;
+        s_spr[n].man_tardi = 0;
+        if (s_spr[n].man) sprite_colori_attuali(&s_spr[n], n);
+    }
 }
 
 /* il copper o la CPU hanno scritto SPRxPTH/L: il canale riparte da li' */
@@ -518,8 +556,11 @@ static void sprite_disegna(uint32_t *out, int h0, int dbl) {
         int coppia = n / 2;
         for (int k = 0; k <= s->n_copie; k++) {
             int h; uint16_t a, b;
-            if (k < s->n_copie) { h = s->copie[k].h; a = s->copie[k].a; b = s->copie[k].b; }
-            else if (s->man) { h = s->man_h; a = s->man_a; b = s->man_b; }
+            const uint32_t *col;
+            if (k < s->n_copie) {
+                if (s->copie[k].tardi) continue;
+                h = s->copie[k].h; a = s->copie[k].a; b = s->copie[k].b; col = s->copie[k].col;
+            } else if (s->man && !s->man_tardi) { h = s->man_h; a = s->man_a; b = s->man_b; col = s->man_col; }
             else break;
             for (int i = 0; i < 16; i++) {
                 int x = h + i - h0;
@@ -529,7 +570,7 @@ static void sprite_disegna(uint32_t *out, int h0, int dbl) {
                 int strato = s_strato[x];
                 if (strato == 1 && coppia >= (dbl ? pf1p : pf2p)) continue;
                 if (strato == 2 && coppia >= pf2p) continue;
-                out[x] = s_tavolozza[((n & 1) ? base_dispari : base_pari) + coppia * 4 + c] ;
+                out[x] = col[c - 1];
             }
         }
     }
@@ -553,6 +594,7 @@ static void disegna(void) {
     int v0_rif = -1, h0_rif = 0;
     for (int riga = 0; riga < (int)AMIGA_RIGHE_QUADRO; riga++) {
         sprite_nuova_riga();
+        s_pennello = 0;
         while (!fermo) {
             if (attesa >= 0) { if (riga < attesa) break; attesa = -1; }
             uint16_t i1 = leggi_mem16(pc), i2 = leggi_mem16(pc + 2);
@@ -561,6 +603,7 @@ static void disegna(void) {
                 uint32_t reg = i1 & 0x1FE;
                 if (s_log_copper) fprintf(stderr, "[cop] q%lu riga %d $%06X %03X=%04X\n", s_quadri, riga, pc - 4, reg, i2);
                 scrivi_custom(reg, i2);
+                s_pennello += 8;                                   /* una MOVE: 4 colour clock */
                 if (reg >= 0xE0 && reg < 0x100) {
                     int p = (int)(reg - 0xE0) / 4;
                     pt[p] = (uint32_t)s_custom[(0xE0 + p * 4) / 2] << 16 | s_custom[(0xE2 + p * 4) / 2];
@@ -577,6 +620,7 @@ static void disegna(void) {
                 attesa = v;
                 if (riga < attesa) break;
                 attesa = -1;
+                if (v == riga) s_pennello = (i1 & 0xFE) * 2;           /* il WAIT di questa riga e' passato */
             }
         }
         sprite_riga(riga);

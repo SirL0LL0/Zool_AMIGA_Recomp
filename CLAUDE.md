@@ -231,4 +231,83 @@ byte (intestazione PAN 32, tavolozza 32 = 16 colori, 6 piani 224x140 contigui, 1
 fotogrammi/s = 4 quadri ciascuno, audio a 12500 Hz nel mixer.  Mostrata dall'hardware emulato: lista copper HAM6 a $1BF000,
 piani 320x256 a $1C0000 con il fotogramma al centro.  Il fuoco la interrompe (e non arriva al gioco); ZOOL_SENZA_INTRO=1.
 Da fare CD32: 16:9, oggetti a 50, trucchi.
+**Migliorie su ECS e CD32 (10/12)**: game/zool_indirizzi.c/.h = le variabili per versione (energia, vite, tempo, mondo, area,
+area finita, aggancio del mondo, in aria, parete, fotogramma, x/y, brano, tabella dei brani, oggetti a 50), ritrovate con
+tools/trova_variabili.py (istruzioni AGA che le usano, ritrovate per firma) e in partita (dump).  Lista di gioco: AGA $C334,
+ECS $C14C, CD32 $2C1A6 (zool_in_gioco).  zool_spec.c: zool_quadro_comune (stato di Zool e trucchi), zool_installa_salto,
+zool_musica_aggancio, zool_oggetti_aggancio/zool_installa_oggetti, chiamati da zool_ecs.c/zool_cd32.c.
+- Trucchi: ECS e CD32 (partenza dal mondo: agganci ECS $73C2, CD32 $25D7C).  Provati mondo 2, energia/vite/tempo, salta area.
+- Pulsante Salto: ECS come l'AGA (66/100 pixel, niente salti ripetuti).  CD32: il pulsante rosso del gioco.
+- Musica ed effetti: ECS (agganci $8A0E partita, $8320 titolo, $9BEE opzioni; brano $1470, tabella $8A72); il CD32 ha gia'
+  la musica dal CD e gli effetti da Paula.
+- Oggetti a 50: CD32 (disegno $2B7E4, cancellazione $2B864, attesa $25F48/$25F4E, mezzo passo $2047A...); anche i savestate
+  del CD32 a $25F48.  ECS: vedi sotto (16:9 e 50 dell'ECS).
+**16:9 del CD32 (fatto)**: zool_spec.c ha il 16:9 per versione (struct zool_largo, LG(): LARGO_V_AGA / LARGO_V_CD32):
+tabella delle costanti (LARGO_CD32, anche in immediati_cd32.txt), routine dei tile ($3CF6A posizione, $3CFDA, $3D09A),
+agganci ($3CD98/$3CDE0 colonne, $3CF2E/$3CE84 righe, $3D4BC schermata, $3D472 anello: widescreen_site in game_cd32.toml),
+variabili (mappa $4461C, pos $209B4/$209B8, w $42A5A, limite $3CC58, scroll $20480, mostrato $209D0), buffer $20006 +
+$52600/$62700/$72800, ripristini $24FC4/$25564, tile vuoto $9F00.  Moduli dei piani del gioco a $2C36C/$2C370 (quelli a
+$2C29A sono della barra).  zool_cd32.c chiama zool_largo_aggancio/avvia/quadro.  Provato: gioco, scorrimento, cambio in
+gioco (ZOOL_CAMBIA_FORMATO).  AGA 16:9 identico a prima.  Il centro del 16:9 non resta uguale al 4:3 col movimento
+(succede anche nell'AGA: piu' oggetti attivi, l'anello verticale cambia fase).  tools/trova_istruzioni.py ritrova
+un'istruzione AGA in un'altra immagine per testo disassemblato.  ZOOL_OSSERVA ora stampa anche le scritture del blitter.
+**16:9 e 50 dell'ECS (10/12)**: LARGO_V_ECS in zool_spec.c (lo stesso motore, +$264 dall'AGA: posizione $1C992, tile
+$1C9FC/$1CAB6, colonne $1C878/$1C8C2, righe $1C95A/$1C912, schermata $1CF08 con D7, disegno $B7D8; mappa $23B4C, pos
+$2106/$210A, w $2205E, limite $1C70A, scroll $148C; 4 piani senza dual playfield, gioco dalla riga $2C).  Il giro dell'anello
+($21C0, copiato in uno spazio da 32 byte della lista) scrive solo la meta' bassa dei puntatori: in 16:9 i tre buffer vanno a
+$100000/$110000/$120000 (memoria a 2 MB in zool_ecs_avvia, il gioco ne vede 1), costanti dei buffer nella tabella, $211C/$2120
+spostati da scrivi_tabella (sposta_buffer), i lea $72700 dei tile cambiati agganciati ($19C28, $1B054, $1B5F8).  $7CCA e $9120
+(altri schermi) restano coi buffer di sempre; al disegno degli oggetti fuori dalla lista del gioco la tabella torna stretta.
+L'ECS scorre GIA' a 50 (BPLCON1 cambia a ogni quadro: $7524 salva il mezzo passo, il VBlank $FD14 con $1463 lo usa); solo gli
+oggetti a 25.  Oggetti a 50 ECS: lista $226A, attesa $74BC/$74C2 (il quadro di mezzo, coi buffer gia' scambiati a $781E:
+senza_scambio), x2/y2 del mezzo passo copiati a $7574 in $1FFF00/$1FFF02.  Savestate ECS a $74BC (provati).  Provati:
+16:9, cambio in gioco, vita persa e ripartenza, oggetti a 50; ECS 4:3 identico a prima, AGA e CD32 identici a prima.
+tools/striscia.py: quadri ritagliati uno sotto l'altro.
+**Formato schermo nel launcher (10/12)**: recomp-ui upstream aveva tolto la riga del formato dalla sezione Video (ora
+nell'overlay in gioco, che noi non usiamo): nel fork draw_screen_format_row (launcher_imgui.cpp, tendina "Formato schermo":
+4:3 / 16:9 / Adattivo, traduzioni in launcher_i18n.cpp).  Runner: `formato_16_9` = 0, 1 o 2 (adattivo = 16:9 se il monitor
+della finestra e' piu' largo di 3:2, ricontrollato ogni 25 quadri), Settings.adaptive_view, menu in gioco a tre voci,
+AMIGA_FORMATO=0/1/2.
+**ECS, titolo e barra (10/12)**: la scritta "SPACE OR SELECT FOR OPTIONS" anche nell'ECS (zool_scritta.c: stessa grafica e
+CRC, lista $8862, puntatori $888C/$8890, chiamata da zool_quadro_comune).  Barra dei punti: la riga piu' bassa delle cifre
+sfarfallava perche' a fine riga $3E il copper rimette i colori degli sprite del gioco (1A6/1AA-1AE) dopo le copie manuali;
+il runner applicava i colori a tutta la riga.  Ora ogni copia di uno sprite manuale tiene i colori del momento in cui e'
+scritto DATA (e quelli di inizio riga, se resta armato): sprite_colori_attuali in amiga_hw.c.  AGA e CD32 identici a prima.
+Prime cifre (SC e i primi due zeri, x $43/$52): nelle ultime righe il copper le prepara a fine della riga prima (dopo
+WAIT $xxA4), e il runner le disegnava subito (una riga in anticipo).  Ora s_pennello (HP dell'ultimo WAIT x2 + 8 per MOVE)
+dice se uno sprite manuale e' armato dopo il suo HSTART (man_tardi: si vede dalla riga dopo, dove conta come copia) e un
+DATA scritto dopo che il pennello l'ha passato tiene la copia di prima (le cifre di destra a fine $3E).
+**Salto, atterraggio in salita (10/12)**: atterrando su una piattaforma mentre sale (pulsante tenuto) Zool ripartiva una
+volta: il salto da terra del gioco (AGA $F612, ECS $FBC8, CD32 $3031C) toglie "in aria" e riparte nello stesso tick se il
+su e' tenuto, quindi "in aria" a fine quadro non si vede mai a 0.  Aggancio al controllo del su (AGA $F61E flag $10E0, ECS
+$FBD4 flag $1C6A): zool_salto_a_terra spegne il flag se il salto di questa pressione e' gia' partito (s_salto_stato 1 e
+salito) e passa ad "aspetta il rilascio".  ZOOL_LOG_SALTO=1 (quando blocca), =2 (ogni passaggio).  CD32 non toccato.
+**Musica e introduzione del livello (10/12)**: il brano partiva all'inizio partita ($8714 AGA, $8A0E ECS) e si sovrapponeva
+all'introduzione che il gioco suona su "Prepare yourself"/"Get ready" (ECS: quadri 625-1010 con fuoco a 600).  Ora avvia_brano
+lo mette in pausa e musica_quadro (ogni quadro, AGA ed ECS) lo fa ripartire dall'inizio quando si entra nello schermo di gioco
+(zool_in_gioco) e lo ferma dopo 10 quadri fuori: riparte a ogni livello e dopo una vita persa.  zool_musica_pausa/ricomincia
+in zool_musica.c.  Verificato sul WAV: fino all'inizio del gioco l'audio e' identico a quello col solo gioco (ZOOL_SENZA=musica).
+**16:9 fuori dalla mappa (10/12)**: le colonne oltre l'inizio e la fine della mappa ripetono la colonna del bordo (tile_mappa):
+il tile 0 non e' vuoto in tutti i mondi (ECS mondo 2: una striscia bianca a righe a sinistra a inizio livello).  Un savestate
+fatto prima tiene la striscia nei buffer finche' quelle colonne non si ridisegnano.  Il cielo dell'ECS mondo 2 e' la sfumatura
+che scrive il gioco (COLOR09 da $F08 a $F00, magenta-rosso): non e' un errore del runner.
+**ECS, scia degli oggetti (10/12)**: altri due immediati automodificanti degli oggetti, BLTBMOD $B6F0 e BLTAMOD $B6F8 ($FFFE,
+$FFFC per gli oggetti tagliati, scritti a $B3C6/$B6A8): senza, lo yo-yo del mondo dei giocattoli lasciava una scia.  Trovati
+confrontando le istruzioni tradotte fra ecs_mem.bin e la memoria di un savestate (byte cambiati dentro le istruzioni, meno
+quelli gia' in immediati_ecs.txt e gli agganci).  ECS livello 1: primo piano identico a prima (cambia solo la barra, per le
+correzioni degli sprite).
+**Nome nei record (10/12, tutte e tre)**: il ciclo dell'inserimento (ECS $EDA0: scrive il nome, aspetta VPOSR riga >= 256 a
+$EDE2, cancella la zona copiando lo sfondo da $70000, ricomincia) nelle righe 256-312 girava di continuo e alla fine del quadro,
+quando il runner disegna, il nome era spesso appena cancellato (lettere che sparivano o a pezzi).  zool_record_aggancio: l'attesa
+passa una volta per quadro, la seconda salta al quadro dopo (amiga_glue_salta_al_quadro).  AGA $E57C/$E58A, ECS $EDE2/$EDF0,
+CD32 $2E894/$2E8A0 (record_attesa/record_dopo in zool_indirizzi).  Prova senza finire il gioco: ZOOL_SCRIVI=q:indirizzo:valore
+[:byte] (ECS punteggio $1EF1E/$1EF22/$1EF2E, vite $22B68 = 0, tempo $14E8 = 1) e i tasti S<scancode SDL>.
+Savestate: si fanno solo nel ciclo di gioco; F5 nei record resta in attesa finche' non si torna a giocare.
+**Record su file (10/12)**: AGA ed ECS non salvavano i record.  Tabella di 211 byte (10 righe da 21: " 1 GEORGE... 020000 " e 0,
+poi $FF) a AGA $394A, ECS $4028; si carica all'avvio da aga_/ecs_zool_highscores.dat (nella cartella di lavoro, come le
+impostazioni; controllata: cifre e terminatori) e si salva quando il nome confermato entra nella tabella (AGA $E5F6, ECS $EE5C).
+Il CD32 li salva gia' (nonvolatile).  ZOOL_SENZA_TRUCCHI salta il caricamento (confronto con l'interprete).  Punteggio AGA
+$1E732/$1E736/$1E742 (per ZOOL_SCRIVI).
+**Livello bonus (10/12)**: nel bonus (mondo 6, la navicella) il su della croce del joypad non e' piu' spento e il filtro del
+Salto non interviene: g_amiga_in_gioco = zool_salto_attivo (in gioco e mondo != 6).  Non provato con un joypad vero.
 Ricorda all'utente: le modifiche del sottomodulo recomp-ui (launcher_binds.c, menu delle versioni) vanno committate nel suo fork.

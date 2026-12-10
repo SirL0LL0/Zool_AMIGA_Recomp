@@ -9,6 +9,7 @@
  * La partenza da un altro mondo: la partita nuova ($6C94) prende il mondo da $67B4 a $6CA4;
  * l'aggancio a $6CAE lo cambia.
  * Le scelte stanno in trucchi.ini accanto all'eseguibile. */
+#include "zool_indirizzi.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,21 +59,22 @@ void zool_trucchi_quadro(int in_gioco) {
     for (const char *c = e; c && *c; c += strcspn(c, ",") + (c[strcspn(c, ",")] ? 1 : 0))
         if ((uint64_t)atol(c) == g_os_quadri) s_salta = 1;
     if (!in_gioco) { s_tempo_fisso = 0; s_salta = 0; return; }
-    if (s_energia && m68k_read8(0x1E770u) < 3) m68k_write8(0x1E770u, 3);
-    if (s_vite && m68k_read32(0x223D4u) < 5) m68k_write32(0x223D4u, 5);
+    const zool_indirizzi_t *ind = zool_ind();            /* AGA, ECS o CD32 */
+    if (s_energia && m68k_read8(ind->energia) < 3) m68k_write8(ind->energia, 3);
+    if (s_vite && m68k_read32(ind->vite) < 5) m68k_write32(ind->vite, 5);
     if (s_tempo) {
-        uint16_t t = m68k_read16(0x1586u);
+        uint16_t t = m68k_read16(ind->tempo);
         if (t > s_tempo_fisso) s_tempo_fisso = t;        /* livello nuovo: il suo tempo pieno */
-        else if (t < s_tempo_fisso) m68k_write16(0x1586u, s_tempo_fisso);
+        else if (t < s_tempo_fisso) m68k_write16(ind->tempo, s_tempo_fisso);
     }
-    if (s_salta) { m68k_write8(0x21248u, 0xFF); s_salta = 0; }
+    if (s_salta) { m68k_write8(ind->area_finita, 0xFF); s_salta = 0; }
 }
 
 /* l'aggancio a $6CAE (partita nuova: il mondo appena preso da $67B4) */
 void zool_trucchi_titolo(void) {
     if (!s_mondo) return;
-    m68k_write8(0x14F7u, (uint8_t)s_mondo);
-    m68k_write8(0x14F3u, 0);
+    m68k_write8(zool_ind()->mondo, (uint8_t)s_mondo);
+    m68k_write8(zool_ind()->area, 0);
 }
 
 /* ------------------------------------------------------------ menu in gioco */
@@ -95,8 +97,10 @@ static void v_oggetti(char *b, size_t n) {
 }
 static void a_oggetti(int v) { (void)v; g_zool_oggetti_50 = !g_zool_oggetti_50; scrivi(); }
 
+static int ok_oggetti(void) { return zool_ind()->lista_oggetti != 0; }
+
 static const amiga_voce_menu_t s_voci[] = {
-    { v_oggetti, a_oggetti, NULL },
+    { v_oggetti, a_oggetti, ok_oggetti },
     { v_energia, a_energia, NULL },
     { v_vite, a_vite, NULL },
     { v_tempo, a_tempo, NULL },

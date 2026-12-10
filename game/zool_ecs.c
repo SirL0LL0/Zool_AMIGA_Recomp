@@ -11,6 +11,8 @@
 #include "genesis_runtime.h"
 #include "amiga_hw.h"
 #include "amiga_codice.h"
+extern uint8_t *g_amiga_mem;
+extern uint32_t g_amiga_mem_size;
 
 extern uint8_t *g_zool_tracce[3];
 extern int g_amiga_aga;
@@ -75,8 +77,30 @@ static int lavoro_del_quadro(void) {
  * oggetti vicini alla telecamera ($1ADD6 addi.w #$64,D1, $1ADE4 subi.w #$C8,D1) e il limite della
  * mappa ($1C708 cmpi.l #n,$2106, seguito da bpl).  Le costanti compilate sono quelle dell'immagine. */
 int zool_ecs_istruzione(uint32_t pc) {
+    int zool_largo_aggancio(uint32_t pc);
+    uint32_t zool_largo_buffer(uint32_t v);
+    if (zool_largo_aggancio(pc)) return 1;               /* 16:9 (game/zool_spec.c) */
+    { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc); }   /* il nome nei record */
     switch (pc) {
+    /* 16:9: lea $72700,A0 (un tile cambiato): il buffer pulito e' altrove (dopo il lea, prima dell'adda) */
+    /* oggetti a 50 al secondo (game/zool_spec.c): l'attesa in cima al ciclo, dopo l'attesa, e x2/y2 del
+     * mezzo passo (calcolati da $1AE2E a $751E, appena salvati gli altri valori) */
+    case 0x0074BCu: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(0); return 0; }
+    case 0x0074C2u: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(1); return 0; }
+    case 0x007574u:
+        m68k_write16(0x1FFF00u, m68k_read16(0x210Eu));
+        m68k_write16(0x1FFF02u, m68k_read16(0x2110u));
+        return 0;
+    case 0x00FBD4u: { void zool_salto_a_terra(void); zool_salto_a_terra(); return 0; }   /* salto da terra */
+    case 0x019C28u: case 0x01B054u: case 0x01B5F8u:
+        g_cpu.A[0] = zool_largo_buffer(g_cpu.A[0]);
+        return 0;
     case 0x000876u: return leggi_settori();
+    /* musica ed effetti insieme (game/zool_spec.c): inizio partita (AGA $8714), titolo ($7CC8), opzioni ($9DCC) */
+    case 0x008A0Eu: { void zool_musica_aggancio(int); zool_musica_aggancio(0); return 0; }
+    case 0x008320u: { void zool_musica_aggancio(int); zool_musica_aggancio(1); return 0; }
+    case 0x009BEEu: { void zool_musica_aggancio(int); zool_musica_aggancio(2); return 0; }
+    case 0x0073C2u: { void zool_trucchi_titolo(void); zool_trucchi_titolo(); return 0; }   /* partita nuova (AGA $6CAE) */
     case 0x008BA2u: cerca_disco(); return 0;
     case 0x014CC0u: return lavoro_del_quadro();
     case 0x00B63Cu:
@@ -110,7 +134,15 @@ int zool_ecs_istruzione(uint32_t pc) {
     return 0;
 }
 
-void zool_ecs_quadro(uint64_t quadro) { (void)quadro; }
+void zool_quadro_comune(void);
+void zool_ecs_quadro(uint64_t quadro) {
+    uint16_t amiga_hw_registro(uint32_t off);
+    if (getenv("ZOOL_LOG_COP1LC") && quadro % 100 == 0)
+        fprintf(stderr, "[cop1lc] q%llu $%06X\n", (unsigned long long)quadro,
+                (uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82));
+    zool_quadro_comune();                                 /* stato di Zool e trucchi (game/zool_spec.c) */
+    { void zool_largo_quadro(void); zool_largo_quadro(); }   /* 16:9: l'uscita dallo schermo di gioco */
+}
 
 /* le prove partono da build/ecs_mem.bin: gli ADF li prende da ZOOL_ECS_ADF (cartella) */
 static void adf_per_le_prove(void) {
@@ -129,7 +161,20 @@ static void adf_per_le_prove(void) {
 
 void zool_ecs_avvia(void) {
     adf_per_le_prove();
+    { void zool_installa_salto(void); zool_installa_salto(); }   /* il pulsante Salto (game/zool_spec.c) */
+    { void zool_trucchi_avvia(void); zool_trucchi_avvia(); }     /* trucchi.ini */
     g_amiga_aga = 0;                              /* A500: OCS/ECS */
+    /* 2 MB di memoria: i buffer del 16:9 stanno oltre il primo mega (il gioco ne vede uno) */
+    if (g_amiga_mem_size < 0x200000u) {
+        uint8_t *m = realloc(g_amiga_mem, 0x200000u + 16);
+        if (m) {
+            memset(m + g_amiga_mem_size, 0, 0x200000u + 16 - g_amiga_mem_size);
+            g_amiga_mem = m;
+            g_amiga_mem_size = 0x200000u;
+        }
+    }
+    { void zool_largo_avvia(void); zool_largo_avvia(); }         /* 16:9: controllo delle costanti, runner */
+    { void zool_installa_oggetti(void); zool_installa_oggetti(); } /* oggetti a 50 al secondo */
     /* ExecBase finta: MaxLocMem = 1 MB di chip (Zool ECS vuole 1 MB: con 512 KB il gioco mette i suoi
      * buffer sopra la directory del disco a $70000), MaxExtMem = 0 */
     m68k_write32(4, ECS_EXECBASE);

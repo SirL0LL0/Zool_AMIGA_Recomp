@@ -2,3 +2,38 @@
 # dagli stessi dell'AGA (game/immediati_aga.txt).
 
 03BD7E   movea.l #tabella,A0 (scritto da $3CA16, $3CA2A; AGA $1B5E8)
+
+# 16:9: le costanti della larghezza (tabella LARGO_CD32 in game/zool_spec.c; AGA in immediati_aga.txt)
+03CF9E   mulu.w #$B0
+03D0C0   mulu.w #$B0
+03D222   mulu.w #$B0
+02B572   mulu.w #$B0
+02B58C   mulu.w #$B0
+02B5A4   mulu.w #$B0
+03D236   addi.l: piani
+03D248   addi.l: piani
+03D25A   addi.l: piani
+03D48C   addi.l: piani
+03D49C   addi.l: piani
+03D4AC   addi.l: piani
+03CFB8   BLTDMOD dei tile
+03D0E6   BLTDMOD dei tile
+02B47E   oggetti: addi.w #$84,D7
+02B388   oggetti: move.w #$AA
+02B390   oggetti: move.w #$AA
+02B3BE   oggetti: move.w #$AC
+02B3C6   oggetti: move.w #$AC
+02B44C   oggetti: move.w #$AC
+02B454   oggetti: move.w #$AC
+02B404   ritaglio: cmp.l #n,D6
+02B40E   ritaglio
+02B41E   ritaglio
+02B428   ritaglio
+02B8BC   ripristino: subi.w #$84
+02B8CA   ripristino
+02B5DC   oggetti: subi.w #$B0,D7
+02B79C   oggetti: addi.l #$2C,D2
+032C66   attivazione: move.w #n,$3B30C
+032C6E   attivazione
+032C7C   attivazione
+032C84   attivazione

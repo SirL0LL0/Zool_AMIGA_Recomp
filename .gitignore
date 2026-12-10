@@ -20,3 +20,14 @@ saves/
 
 # --- file di lavoro degli strumenti --------------------------------------
 tools/_*
+
+# --- runtime files (settings, saves, high scores, captures) -------------------
+*.sav
+*.nv
+*_highscores.dat
+impostazioni.ini
+trucchi.ini
+keybinds.ini
+*.wav
+*.bmp
+*.cue

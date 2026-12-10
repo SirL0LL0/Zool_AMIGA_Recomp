@@ -150,7 +150,7 @@ typedef struct {
     int zona_morta;                  /* delle levette, in percento */
     int campo;                       /* campo visivo del 3D ridisegnato: CAMPO_* (amiga_video_gl.h) */
     int lingua;                      /* LINGUA_ITALIANO / LINGUA_INGLESE */
-    int formato;                     /* 1 = schermo largo (16:9), se il gioco lo sa fare */
+    int formato;                     /* 0 = 4:3, 1 = schermo largo (16:9), 2 = adattivo (16:9 se il monitor e' largo) */
     int vsync;                       /* VSYNC_ACCESO, VSYNC_SPENTO, VSYNC_ADATTIVO (come il launcher) */
     char disco[512];                 /* il floppy scelto (uno dei quattro IPF), "" = nessuno */
 } impostazioni_t;
@@ -159,6 +159,7 @@ static impostazioni_t s_imp;
 static int s_gl;                     /* presentazione OpenGL attiva */
 static void copia_sdl(void);
 static void adatta_finestra(void);
+static int formato_effettivo(void);
 
 #define VERSIONE_TASTI 6                /* 6: le azioni di Zool con Opzioni (amiga_ingressi.h) */
 
@@ -215,7 +216,7 @@ static void leggi_impostazioni(impostazioni_t *s) {
         else if (!strcmp(k, "sorgente")) s->sorgente = v == 2 ? 2 : 1;
         else if (!strcmp(k, "zona_morta")) s->zona_morta = v >= 0 && v <= 100 ? v : 18;
         else if (!strcmp(k, "campo")) s->campo = v >= 0 && v < AMIGA_CAMPI ? v : CAMPO_4_3;
-        else if (!strcmp(k, "formato_16_9")) s->formato = v ? 1 : 0;
+        else if (!strcmp(k, "formato_16_9")) s->formato = v >= 0 && v <= 2 ? v : 0;
         else if (!strcmp(k, "vsync")) s->vsync = v >= 1 && v <= 3 ? v : 1;
         else if (!strcmp(k, "lingua")) s->lingua = v == LINGUA_INGLESE ? LINGUA_INGLESE : LINGUA_ITALIANO;
     }
@@ -619,6 +620,8 @@ static void fine_quadro(void) {
     if (!s_quadro_saltato) g_quadri_cpu++;
     s_quadro_saltato = 0;
     if (g_game_spec.on_frame_post) g_game_spec.on_frame_post(s_quadri);
+    /* formato adattivo: la finestra puo' passare su un altro monitor (ogni mezzo secondo) */
+    if (s_imp.formato == 2 && s_quadri % 25 == 0) g_amiga_formato_largo = formato_effettivo();
     {   /* il gioco ha cambiato la larghezza (formato 4:3 / 16:9): la finestra la segue */
         static int largo_prima;
         if (g_amiga_largo != largo_prima) { largo_prima = g_amiga_largo; adatta_finestra(); }
@@ -784,11 +787,24 @@ static int ok_campo(void) { return s_gl && s_imp.crt == SCHERMO_3D; }
 /* formato 4:3 / 16:9: lo applica il gioco (g_amiga_formato_largo), anche mentre si gioca; la
  * finestra si adatta quando cambia g_amiga_largo (fine_quadro) */
 int g_amiga_formato_largo, g_amiga_formato_possibile;
-static void v_formato(char *b, size_t n) { snprintf(b, n, "Formato: %s", s_imp.formato ? "16:9 (largo)" : "4:3 (originale)"); }
+/* adattivo: 16:9 se lo schermo su cui sta la finestra e' piu' largo di 3:2 (un monitor 16:9, 16:10,
+ * 21:9), altrimenti 4:3.  Si guarda il monitor e non la finestra, che la sua forma la prende dal formato */
+static int monitor_largo(void) {
+    SDL_DisplayMode dm;
+    int d = s_win ? SDL_GetWindowDisplayIndex(s_win) : 0;
+    if (d < 0) d = 0;
+    if (SDL_GetDesktopDisplayMode(d, &dm) != 0 || dm.h <= 0) return 1;
+    return dm.w * 2 >= dm.h * 3;
+}
+static int formato_effettivo(void) { return s_imp.formato == 2 ? monitor_largo() : s_imp.formato; }
+static void v_formato(char *b, size_t n) {
+    if (s_imp.formato == 2)
+        snprintf(b, n, "Formato: adattivo (%s)  < >", monitor_largo() ? "16:9" : "4:3");
+    else snprintf(b, n, "Formato: %s  < >", s_imp.formato ? "16:9 (largo)" : "4:3 (originale)");
+}
 static void a_formato(int verso) {
-    (void)verso;
-    s_imp.formato = !s_imp.formato;
-    g_amiga_formato_largo = s_imp.formato;
+    s_imp.formato = (s_imp.formato + (verso < 0 ? 2 : 1)) % 3;     /* 4:3 -> 16:9 -> adattivo */
+    g_amiga_formato_largo = formato_effettivo();
     scrivi_impostazioni(&s_imp);
 }
 static int ok_formato(void) { return g_amiga_formato_possibile; }
@@ -1123,7 +1139,8 @@ int main(int argc, char **argv) {
         io.deadzone[0] = imp.zona_morta;
         io.integer_scale = imp.intera;
         io.aspect_index = imp.aspetto;
-        io.widescreen = imp.formato;                 /* 16:9, se il gioco lo sa fare */
+        io.widescreen = imp.formato == 1;            /* 16:9, se il gioco lo sa fare */
+        io.adaptive_view = imp.formato == 2;         /* adattivo: secondo il monitor */
         io.vsync = imp.vsync;
         predef = io;
         predef.player_src[0] = 1;
@@ -1133,6 +1150,7 @@ int main(int argc, char **argv) {
         predef.integer_scale = 1;
         predef.aspect_index = 0;                     /* PAL */
         predef.widescreen = 0;
+        predef.adaptive_view = 0;
         predef.vsync = VSYNC_ACCESO;
         for (int i = 0; i < AZ_NUMERO; i++) {
             io.player_key_bind[0][i] = imp.ass.tasto[i];
@@ -1194,6 +1212,7 @@ int main(int argc, char **argv) {
         gi.num_rom_patterns = 3;
         gi.rom_filter_desc = "The original disks (.ipf AGA, .adf ECS, .cue CD32)";
         gi.widescreen_supported = 1;
+        gi.adaptive_view_supported = 1;              /* Formato: 4:3, 16:9, adattivo */
         gi.has_vsync = 1;
         file = roster[io.disc_index - 1].path;
         gi.region = "PAL";
@@ -1278,7 +1297,7 @@ int main(int argc, char **argv) {
         imp.cattura_mouse = io.pointer_capture;
         imp.crt = io.screen_kind >= 0 && io.screen_kind < AMIGA_SCHERMI ? io.screen_kind : 0;
         imp.debug = io.host_option[0] ? 1 : 0;
-        imp.formato = io.widescreen ? 1 : 0;
+        imp.formato = io.adaptive_view ? 2 : io.widescreen ? 1 : 0;
         imp.vsync = io.vsync >= 1 && io.vsync <= 3 ? io.vsync : VSYNC_ACCESO;
         imp.intera = io.integer_scale ? 1 : 0;
         imp.aspetto = io.aspect_index >= 0 && io.aspect_index < AMIGA_ASPETTI ? io.aspect_index : ASPETTO_PAL;
@@ -1303,8 +1322,11 @@ int main(int argc, char **argv) {
     }
     g_amiga_salta_intro = imp.salta_intro || getenv("ZOOL_SALTA_INTRO");
     s_imp = imp;
-    if (getenv("AMIGA_FORMATO")) s_imp.formato = atoi(getenv("AMIGA_FORMATO")) != 0;   /* per le prove */
-    g_amiga_formato_largo = s_imp.formato;
+    if (getenv("AMIGA_FORMATO")) {                                   /* per le prove: 0, 1, 2 */
+        int f = atoi(getenv("AMIGA_FORMATO"));
+        s_imp.formato = f >= 0 && f <= 2 ? f : 1;
+    }
+    g_amiga_formato_largo = formato_effettivo();
     /* Zool e' un gioco A1200: sempre la CPU veloce (niente voce nel menu ne' chiave in impostazioni.ini);
      * AMIGA_CPU=0 solo per le prove */
     imp.cpu = s_imp.cpu = 1;

@@ -21,6 +21,75 @@ level_modes    = []
 
 # Agganci (kind = "game_hook", game/zool_ecs.c):
 # $876 legge settori dal disco (il caricatore nuovo, MFM): lo sostituisce la copia dall'ADF
+# 16:9 (game/zool_spec.c): colonne, righe, schermata intera, inizio del disegno degli oggetti, lea del buffer pulito
+# oggetti a 50 al secondo: attesa in cima al ciclo, dopo l'attesa, mezzo passo salvato
+# pulsante Salto: il controllo del su nel salto da terra (zool_salto_a_terra)
+# il nome nei record: attesa della riga 256 e cancellazione (zool_record_aggancio)
+# record: il nome confermato e' nella tabella, si salva su file
+[[widescreen_site]]
+addr = 0x00EE5C
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00EDE2
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00EDF0
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00FBD4
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x0074BC
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x0074C2
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x007574
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C878
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C8C2
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C95A
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01C912
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01CF08
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00B7D8
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x019C28
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01B054
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01B5F8
+kind = "game_hook"
+
 [[widescreen_site]]
 addr = 0x000876
 kind = "game_hook"
@@ -63,6 +132,24 @@ kind = "game_hook"
 
 [[widescreen_site]]
 addr = 0x00B680
+kind = "game_hook"
+
+# partita nuova, dopo move.w $6E92,$146A (AGA $6CAE): il mondo dei trucchi
+[[widescreen_site]]
+addr = 0x0073C2
+kind = "game_hook"
+
+# musica ed effetti insieme: inizio partita, titolo, opzioni (AGA $8714, $7CC8, $9DCC)
+[[widescreen_site]]
+addr = 0x008A0E
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x008320
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x009BEE
 kind = "game_hook"
 
 [functions]

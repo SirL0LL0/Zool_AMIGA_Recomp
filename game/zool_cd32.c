@@ -538,9 +538,17 @@ static int lavoro_del_quadro(void) {
  * altro codice automodificante: la larghezza della mappa la legge dalla memoria (divu.w $3B364...: le
  * istruzioni vecchie, dopo un rts, sono rimaste come contenitori dei valori). */
 void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x);
+int zool_largo_aggancio(uint32_t pc);
 int zool_cd32_istruzione(uint32_t pc) {
+    if (zool_largo_aggancio(pc)) return 1;               /* 16:9 (game/zool_spec.c, anche l'inizio del disegno) */
+    { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc); }   /* il nome nei record */
     switch (pc) {
     case 0x03538Cu: return lavoro_del_quadro();
+    case 0x025D7Cu: { void zool_trucchi_titolo(void); zool_trucchi_titolo(); return 0; }   /* partita nuova (AGA $6CAE) */
+    /* oggetti a 50 al secondo e savestate (game/zool_spec.c): l'attesa del VBlank nel ciclo (AGA $6DB0), lo
+     * scambio dei buffer ($6DB6), l'inizio del disegno degli oggetti ($BA1C) */
+    case 0x025F48u: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(0); return 0; }
+    case 0x025F4Eu: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(1); return 0; }
     case 0x03B30Eu:
         g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[1] - 0x64u + m68k_read16(0x3B30Cu));
         return 0;
@@ -556,7 +564,15 @@ int zool_cd32_istruzione(uint32_t pc) {
     }
     return 0;
 }
-void zool_cd32_quadro(uint64_t quadro) { (void)quadro; }
+void zool_quadro_comune(void);
+void zool_cd32_quadro(uint64_t quadro) {
+    uint16_t amiga_hw_registro(uint32_t off);
+    if (getenv("ZOOL_LOG_COP1LC") && quadro % 100 == 0)
+        fprintf(stderr, "[cop1lc] q%llu $%06X\n", (unsigned long long)quadro,
+                (uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82));
+    zool_quadro_comune();                                 /* stato di Zool e trucchi (game/zool_spec.c) */
+    { void zool_largo_quadro(void); zool_largo_quadro(); }   /* 16:9: l'uscita dallo schermo di gioco */
+}
 
 /* le prove partono da build/cd32_mem.bin: il CD lo prende da ZOOL_CD32_CUE */
 void zool_cd32_avvia(void) {
@@ -588,6 +604,9 @@ void zool_cd32_avvia(void) {
     m68k_write32(0xDFF080u, S_COPPER);
     m68k_write32(0x6Cu, S_INT3);                          /* il livello 3 del sistema */
     m68k_write16(0xDFF09Au, 0xC020);                      /* VBlank acceso (il sistema c'e') */
+    { void zool_trucchi_avvia(void); zool_trucchi_avvia(); }     /* trucchi.ini */
+    { void zool_installa_oggetti(void); zool_installa_oggetti(); } /* oggetti a 50 al secondo */
+    { void zool_largo_avvia(void); zool_largo_avvia(); }         /* 16:9: controllo delle costanti, runner */
     intro_cdxl();                                         /* cdgsxl introham.xl, prima del gioco */
     g_cpu.A[7] = 0x1FF00u;
     g_cpu.SR = 0x0000;                                    /* un programma AmigaDOS: modo utente */

@@ -24,6 +24,25 @@ level_modes    = []
 # g_game_spec.instruction_hook (game/zool_spec.c).
 # Il trackloader del gioco: $521C legge la traccia sotto la testina, $54CA la scrive;
 # $88A8 chiede il disco 1 o 2 (il port lo cambia da solo).
+# pulsante Salto: il controllo del su nel salto da terra (zool_salto_a_terra)
+# il nome nei record: attesa della riga 256 e cancellazione (zool_record_aggancio)
+# record: il nome confermato e' nella tabella, si salva su file
+[[widescreen_site]]
+addr = 0x00E5F6
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00E57C
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00E58A
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00F61E
+kind = "game_hook"
+
 [[widescreen_site]]
 addr = 0x00521C
 kind = "game_hook"

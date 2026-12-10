@@ -43,6 +43,7 @@ static int s_ordini, s_pattern_max, s_attivo;
 static int s_ordine, s_riga, s_tick, s_speed, s_bpm;
 static int s_salta_ordine, s_salta_riga, s_ritardo_pattern;
 static double s_campioni_tick, s_resto;
+static int s_pausa;                     /* fermo dove e' (fuori dallo schermo di gioco) */
 static int s_volume = 75;              /* percento rispetto a Paula, per non coprire gli effetti */
 
 /* la tabella del vibrato di ProTracker (0-255, mezza onda) */
@@ -78,6 +79,7 @@ int zool_musica_attiva(void) { return s_attivo; }
 void zool_musica_volume(int percento) { s_volume = percento; }
 
 /* 1 = modulo valido e partito (i dati vengono copiati) */
+void zool_musica_ricomincia(void);
 int zool_musica_avvia(const uint8_t *mod, size_t n) {
     zool_musica_ferma();
     if (n < 1084 || memcmp(mod + 1080, "M.K.", 4)) return 0;
@@ -104,6 +106,13 @@ int zool_musica_avvia(const uint8_t *mod, size_t n) {
         if (c->loop + c->loop_lung > c->lung) c->loop_lung = c->loop < c->lung ? c->lung - c->loop : 0;
         dati += (size_t)(h[22] << 8 | h[23]) * 2;
     }
+    zool_musica_ricomincia();
+    s_attivo = 1;
+    return 1;
+}
+
+/* il brano dall'inizio (all'avvio e a ogni inizio di livello) */
+void zool_musica_ricomincia(void) {
     memset(s_ch, 0, sizeof s_ch);
     s_ordine = s_riga = 0;
     s_tick = 0;
@@ -113,9 +122,9 @@ int zool_musica_avvia(const uint8_t *mod, size_t n) {
     s_ritardo_pattern = 0;
     s_campioni_tick = FREQ * 2.5 / s_bpm;
     s_resto = 0;
-    s_attivo = 1;
-    return 1;
 }
+
+void zool_musica_pausa(int si) { s_pausa = si; }
 
 static void nota_attacca(canale_t *ch, int camp, int periodo, int eff, int par) {
     if (camp) {
@@ -273,7 +282,7 @@ static void avanza_tick(void) {
 
 /* aggiunge n campioni stereo (48 kHz) a buf; volume_totale = percento del volume del gioco */
 void zool_musica_mixa(int16_t *buf, int n, int volume_totale) {
-    if (!s_attivo) return;
+    if (!s_attivo || s_pausa) return;
     for (int k = 0; k < n; k++) {
         if (s_resto <= 0) { avanza_tick(); s_resto += s_campioni_tick; }
         s_resto -= 1.0;
