@@ -4,8 +4,6 @@ extra = [
   0x024650,  # ritorno $000000, quadro 21
   0x0241D4,  # ritorno $02873C, quadro 21
   0x024B84,  # ritorno $000000, quadro 24
-  0x024B84,  # ritorno $000000, quadro 24
-  0x024B84,  # ritorno $000000, quadro 24
   0x024506,  # ritorno $000000, quadro 24
   0x022A54,  # ritorno $02DED8, quadro 1119
   0x022B1C,  # ritorno $02DEE8, quadro 1119
@@ -20,59 +18,16 @@ extra = [
   0x023086,  # ritorno $023062, quadro 1124
   0x0243F8,  # ritorno $000001, quadro 1135
   0x023548,  # ritorno $02321E, quadro 1440
-  0x024506,  # ritorno $000000, quadro 24
-  0x022A54,  # ritorno $02DED8, quadro 1119
-  0x022B1C,  # ritorno $02DEE8, quadro 1119
-  0x022DAA,  # ritorno $022B20, quadro 1119
-  0x022E4A,  # ritorno $022B24, quadro 1119
-  0x022BA0,  # ritorno $02DEF2, quadro 1119
-  0x022BE0,  # ritorno $02DEFC, quadro 1119
-  0x022EC8,  # ritorno $02ACD8, quadro 1120
-  0x0231E4,  # ritorno $022F16, quadro 1120
-  0x0236F2,  # ritorno $0231EE, quadro 1120
-  0x023038,  # ritorno $022EEC, quadro 1124
-  0x023086,  # ritorno $023062, quadro 1124
-  0x0243F8,  # ritorno $000001, quadro 1135
-  0x024506,  # ritorno $000000, quadro 24
-  0x022A54,  # ritorno $02DED8, quadro 1119
-  0x022B1C,  # ritorno $02DEE8, quadro 1119
-  0x022DAA,  # ritorno $022B20, quadro 1119
-  0x022E4A,  # ritorno $022B24, quadro 1119
-  0x022BA0,  # ritorno $02DEF2, quadro 1119
-  0x022BE0,  # ritorno $02DEFC, quadro 1119
-  0x022EC8,  # ritorno $02ACD8, quadro 1120
-  0x0231E4,  # ritorno $022F16, quadro 1120
-  0x0236F2,  # ritorno $0231EE, quadro 1120
-  0x023038,  # ritorno $022EEC, quadro 1124
-  0x023086,  # ritorno $023062, quadro 1124
-  0x0243F8,  # ritorno $000001, quadro 1135
   0x025CBC,  # ritorno $000000, quadro 0
-  0x025CBC,  # ritorno $000000, quadro 0
-  0x024B2E,  # ritorno $000000, quadro 24
-  0x02467C,  # ritorno $000001, quadro 1135
   0x024B2E,  # ritorno $000000, quadro 24
   0x02467C,  # ritorno $000001, quadro 1135
   0x024B66,  # ritorno $000000, quadro 24
   0x024B4A,  # ritorno $000000, quadro 24
   0x02485E,  # ritorno $000001, quadro 1135
-  0x024B4A,  # ritorno $000000, quadro 24
-  0x02485E,  # ritorno $000001, quadro 1135
-  0x024B4A,  # ritorno $000000, quadro 24
-  0x02485E,  # ritorno $000001, quadro 1135
-  0x024B4A,  # ritorno $000000, quadro 24
-  0x02485E,  # ritorno $000001, quadro 1135
-  0x024B4A,  # ritorno $000000, quadro 24
-  0x02485E,  # ritorno $000001, quadro 1135
   0x024B14,  # ritorno $000000, quadro 24
   0x024836,  # ritorno $000000, quadro 1624
   0x024AF8,  # ritorno $000000, quadro 1624
-  0x024AF8,  # ritorno $000000, quadro 329
-  0x024AF8,  # ritorno $000000, quadro 1624
   0x0242D0,  # ritorno $000001, quadro 3204
-  0x024ADE,  # ritorno $000000, quadro 24
-  0x024AAC,  # ritorno $000001, quadro 1135
-  0x024ADE,  # ritorno $000000, quadro 24
-  0x024AAC,  # ritorno $000001, quadro 1135
   0x024ADE,  # ritorno $000000, quadro 24
   0x024AAC,  # ritorno $000001, quadro 1135
   0x02499E,  # ritorno $000000, quadro 24
@@ -84,16 +39,35 @@ extra = [
   0x0354F8,  # ritorno $03547C, quadro 2252
   0x024260,  # ritorno $000000, quadro 24
   0x024AC4,  # ritorno $000001, quadro 1135
-  0x024260,  # ritorno $000000, quadro 24
-  0x024260,  # ritorno $000000, quadro 24
-  0x024AC4,  # ritorno $000001, quadro 1135
-  0x024AC4,  # ritorno $000001, quadro 1135
-  0x02491C,  # ritorno $000000, quadro 24
-  0x024AA2,  # ritorno $000001, quadro 1135
   0x02491C,  # ritorno $000000, quadro 24
   0x024AA2,  # ritorno $000001, quadro 1135
   0x024388,  # ritorno $000000, quadro 24
   0x02482C,  # ritorno $000001, quadro 1135
-  0x024388,  # ritorno $000000, quadro 24
-  0x02482C,  # ritorno $000001, quadro 1135
+  0x02427C,  # ritorno $000000, quadro 594
+  0x024696,  # ritorno $000001, quadro 433
+  0x024414,  # ritorno $000001, quadro 2534
+  0x02487C,  # ritorno $000000, quadro 24
+  0x024A66,  # ritorno $000001, quadro 1135
+  0x024688,  # ritorno $000001, quadro 1235
+  0x0244DC,  # ritorno $000001, quadro 1235
+  0x0243EA,  # ritorno $000001, quadro 1235
+  0x0243B2,  # ritorno $000001, quadro 1235
+  0x0350A8,  # ritorno $026312, quadro 1752
+  0x0363FA,  # ritorno $026312, quadro 1718
+  0x038118,  # ritorno $026312, quadro 1718
+  0x0378B2,  # ritorno $026312, quadro 2242
+  0x036016,  # ritorno $026312, quadro 2302
+  0x0242DE,  # ritorno $000000, quadro 129
+  0x024A3E,  # ritorno $000001, quadro 1235
+  0x03A434,  # ritorno $026312, quadro 2641
+  0x024A52,  # ritorno $000000, quadro 129
+  0x024A70,  # ritorno $000001, quadro 1235
+  0x024A48,  # ritorno $000000, quadro 129
+  0x024A2A,  # ritorno $000001, quadro 1235
+  0x024572,  # ritorno $000000, quadro 129
+  0x024908,  # ritorno $000001, quadro 1235
+  0x02496C,  # ritorno $000000, quadro 129
+  0x024308,  # ritorno $000001, quadro 1235
+  0x0248FE,  # ritorno $000000, quadro 129
+  0x0242B4,  # ritorno $000001, quadro 1235
 ]
