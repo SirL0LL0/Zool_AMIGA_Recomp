@@ -318,6 +318,8 @@ $3CF2A (game_cd32.toml e LARGO_V_CD32).  Gli altri agganci dei tile (AGA, ECS, C
 oggetti a destra (AGA $F978/$F9C8 e ECS $FF66: W/2*12 = 12 colonne, 384 pixel; CD32 $3067A: 5*W = 10 colonne, 320 pixel).  Nel
 16:9 del CD32 (bordo a 368) si vedevano nascere 32 pixel sotto il terreno e salire (lo fanno in tutte le versioni, fuori
 vista).  Aggancio $30692 (zool_cd32.c): in 16:9 A4 += W, come AGA ed ECS; in 4:3 resta l'originale.  zool_largo_attivo().
+A sinistra ($3065A, AGA $F954: -W, 64 pixel) nascevano a 47-63 pixel prima della telecamera, sul bordo del 16:9 (-48):
+aggancio $3066A, in 16:9 A4 -= W (nascono a 105-127, vivono e attraversano lo schermo).  Prova: dump, lista $20B1A, x - $209BC.
 **CD32, pulsante Salto (13/12)**: tenendo il rosso Zool saltava di continuo.  Ora il rosso passa dal filtro del salto
 delle altre versioni (zool_cd32.c salto_rosso -> zool_filtro_salto, su = 0: la croce resta libera; il risultato va al bit
 del rosso in joypad()), e il salto da terra $3031C ha l'aggancio $30328 (flag $204F0, zool_salto_a_terra).  Provato:

@@ -562,6 +562,12 @@ int zool_cd32_istruzione(uint32_t pc) {
         if (zool_largo_attivo()) g_cpu.A[4] += m68k_read32(0x42A5Au);
         return 0;
     }
+    /* lo stesso a sinistra ($3065A: W prima della telecamera, 64 pixel): nello schermo largo (da -48) nascevano sul
+     * bordo, in vista.  In 16:9 due colonne in piu' (-W) */
+    if (pc == 0x03066Au) {
+        if (zool_largo_attivo()) g_cpu.A[4] -= m68k_read32(0x42A5Au);
+        return 0;
+    }
     { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc); }   /* il nome nei record */
     switch (pc) {
     case 0x03538Cu: return lavoro_del_quadro();
