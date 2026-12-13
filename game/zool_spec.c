@@ -346,7 +346,7 @@ static const zool_largo_t LARGO_V_AGA = {
 };
 static const zool_largo_t LARGO_V_CD32 = {
     LARGO_CD32, (int)(sizeof LARGO_CD32 / sizeof LARGO_CD32[0]), 0x2C1A6,
-    0x3CF6A, 0x3CFDA, 0x3D09A, 0x3CD98, 0x3CDE0, 0x3CF2E, 0x3CE84, 0x3D472, 0x3D4BC,
+    0x3CF6A, 0x3CFDA, 0x3D09A, 0x3CD98, 0x3CDE0, 0x3CF2A, 0x3CE84, 0x3D472, 0x3D4BC,
     0x4461C, 0x209B4, 0x209B8, 0x42A5A, 0x3CC58, 0x20480, 0x209D0,
     0x20006, { 0x52600, 0x62700, 0x72800 }, { 0x24FC4, 0x25564 }, 0x009F00,
     0x2B7E4, 0x3C, 80, 40, { 0 }, { 0 },
@@ -591,6 +591,9 @@ static int s_salto_stato, s_salto_salito;
 /* Il pulsante Salto e il su del joypad spento valgono solo nei livelli a piedi: nel livello bonus (mondo 6,
  * la navicella) il su della croce muove in su come nel gioco originale, e il pulsante passa com'e'. */
 static int zool_salto_attivo(void) { return zool_in_gioco() && m68k_read8(zool_ind()->mondo) != 6; }
+
+static int filtro_salto(int premuto, int su, int *verso);
+int zool_filtro_salto(int premuto, int su, int *verso) { return filtro_salto(premuto, su, verso); }   /* CD32 */
 
 static int filtro_salto(int premuto, int su, int *verso) {
     static int y_prima, via, x_parete, quadri, attesa, su_prima;
@@ -862,6 +865,7 @@ void zool_largo_avvia(void) {
 void zool_largo_quadro(void) { stato_formato(); }
 /* ECS: un indirizzo di un buffer preso da un lea (non e' un immediato): nel 16:9 va spostato */
 uint32_t zool_largo_buffer(uint32_t v) { return s_tabella ? sposta_buffer(v, 1) : v; }
+int zool_largo_attivo(void) { return s_tabella; }
 
 /* la versione ECS: game/zool_ecs.c */
 int zool_ecs(void);

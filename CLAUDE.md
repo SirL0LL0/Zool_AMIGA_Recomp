@@ -310,4 +310,19 @@ Il CD32 li salva gia' (nonvolatile).  ZOOL_SENZA_TRUCCHI salta il caricamento (c
 $1E732/$1E736/$1E742 (per ZOOL_SCRIVI).
 **Livello bonus (10/12)**: nel bonus (mondo 6, la navicella) il su della croce del joypad non e' piu' spento e il filtro del
 Salto non interviene: g_amiga_in_gioco = zool_salto_attivo (in gioco e mondo != 6).  Non provato con un joypad vero.
+**CD32 16:9, riga in cima (13/12)**: l'aggancio della riga in cima era a $3CF2E, dentro la funzione che comincia a $3CF2A
+con movem.l D0-D7/A0-A6,-(A7): saltando la funzione dall'aggancio la pila restava spostata di 60 byte e, salendo, lo
+scorrimento verticale si sfasava (schermo a pezzi, rimesso a posto solo da un ridisegno completo).  Ora l'aggancio e' a
+$3CF2A (game_cd32.toml e LARGO_V_CD32).  Gli altri agganci dei tile (AGA, ECS, CD32) sono tutti a inizio funzione.
+**CD32 16:9, nemici che nascono in vista (13/12)**: i nemici della mappa nascono quando la loro colonna entra nella mappa degli
+oggetti a destra (AGA $F978/$F9C8 e ECS $FF66: W/2*12 = 12 colonne, 384 pixel; CD32 $3067A: 5*W = 10 colonne, 320 pixel).  Nel
+16:9 del CD32 (bordo a 368) si vedevano nascere 32 pixel sotto il terreno e salire (lo fanno in tutte le versioni, fuori
+vista).  Aggancio $30692 (zool_cd32.c): in 16:9 A4 += W, come AGA ed ECS; in 4:3 resta l'originale.  zool_largo_attivo().
+**CD32, pulsante Salto (13/12)**: tenendo il rosso Zool saltava di continuo.  Ora il rosso passa dal filtro del salto
+delle altre versioni (zool_cd32.c salto_rosso -> zool_filtro_salto, su = 0: la croce resta libera; il risultato va al bit
+del rosso in joypad()), e il salto da terra $3031C ha l'aggancio $30328 (flag $204F0, zool_salto_a_terra).  Provato:
+tenuto 300 quadri = un salto da 100 pixel; pressione breve = 66 pixel; due pressioni = due salti.
+Parete: tenendo il rosso Zool ripartiva da ogni parete toccata (attaccarsi e ripartire avvengono nello stesso tick: "parete"
+a fine quadro non si vede).  Aggancio anche a $300EE (salto dalla parete, routine $300D8: parete e rosso = salto via),
+sempre zool_salto_a_terra.  Provato: tenuto, Zool resta attaccato; rilasciato e ripremuto, salta via.
 Ricorda all'utente: le modifiche del sottomodulo recomp-ui (launcher_binds.c, menu delle versioni) vanno committate nel suo fork.

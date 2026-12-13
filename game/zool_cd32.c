@@ -318,7 +318,16 @@ static void exec(uint32_t lvo) {
 }
 
 /* ------------------------------------------------------------ lowlevel */
-static int salto_rosso(int premuto, int su, int *orizzontale) { (void)premuto; (void)su; (void)orizzontale; return 0; }
+/* Il pulsante rosso (Salto) passa dal filtro del salto delle altre versioni (game/zool_spec.c): una pressione e'
+ * un salto, tenuto finche' Zool sale, niente salti a ripetizione tenendolo premuto.  Il risultato va al pulsante
+ * rosso del joypad (joypad()), non al "su" (la croce resta libera) */
+static int s_rosso;
+static int salto_rosso(int premuto, int su, int *orizzontale) {
+    int zool_filtro_salto(int premuto, int su, int *orizzontale);
+    (void)su;
+    s_rosso = zool_filtro_salto(premuto, 0, orizzontale);
+    return 0;
+}
 static int mai_in_gioco(void) { return 0; }
 /* ReadJoyPort: il joypad CD32 dal joystick del runner (JOY1DAT e il fuoco del CIA-A) */
 static uint32_t joypad(void) {
@@ -328,7 +337,7 @@ static uint32_t joypad(void) {
     /* il gioco (routine del VBlank $2AB6C): verde = fuoco ($204EE), rosso = salto ($204F0, $30028),
      * Play = pausa ($204EF), avanti/indietro ($2CF92), croce ($204EA-$204ED).  Le azioni del runner:
      * Fuoco = verde, Salto = rosso, Opzioni = Play */
-    int salto = g_amiga_azione[AZ_SALTO], play = g_amiga_azione[AZ_OPZIONI];
+    int salto = s_rosso, play = g_amiga_azione[AZ_OPZIONI];
     return 0x10000000u | (fuoco ? 1u << 20 : 0) | (salto ? 1u << 22 : 0) | (play ? 1u << 17 : 0) |
            (su ? 8u : 0) | (giu ? 4u : 0) | (sx ? 2u : 0) | (dx ? 1u : 0);
 }
@@ -539,8 +548,20 @@ static int lavoro_del_quadro(void) {
  * istruzioni vecchie, dopo un rts, sono rimaste come contenitori dei valori). */
 void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x);
 int zool_largo_aggancio(uint32_t pc);
+int zool_largo_attivo(void);
 int zool_cd32_istruzione(uint32_t pc) {
     if (zool_largo_aggancio(pc)) return 1;               /* 16:9 (game/zool_spec.c, anche l'inizio del disegno) */
+    /* 16:9: i nemici della mappa nascono a destra 10 colonne della mappa degli oggetti oltre la telecamera
+     * ($3067A: 5 volte la larghezza W, cioe' 320 pixel; AGA ed ECS ne usano 12, W/2*12 a $F9C8/$FF66).  Nello
+     * schermo largo (368 pixel) si vedevano nascere sotto il terreno e salire: qui due colonne in piu' (+W),
+     * come AGA ed ECS.  In 4:3 resta com'e' */
+    /* il salto da terra ($30328) e dalla parete ($300EE, $300D8: attaccato e rosso premuto = salto via): se il salto
+     * di questa pressione e' gia' partito il rosso si spegne (tenendolo, Zool ripartiva da ogni parete toccata) */
+    if (pc == 0x030328u || pc == 0x0300EEu) { void zool_salto_a_terra(void); zool_salto_a_terra(); return 0; }
+    if (pc == 0x030692u) {
+        if (zool_largo_attivo()) g_cpu.A[4] += m68k_read32(0x42A5Au);
+        return 0;
+    }
     { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc); }   /* il nome nei record */
     switch (pc) {
     case 0x03538Cu: return lavoro_del_quadro();

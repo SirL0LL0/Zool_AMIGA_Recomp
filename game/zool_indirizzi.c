@@ -38,6 +38,7 @@ static const zool_indirizzi_t s_cd32 = {
     .mezzo_w_dst = 0x2047A, .mezzo_w_src = 0x2047E, .mezzo_b_dst = 0x20478, .mezzo_b_src = 0x2047C,
     .mezzo_l_dst = 0x20480, .mezzo_l_src = 0x20484, .mezzo_x_src = 0x20488, .mezzo_y_src = 0x2048A,
     .record_attesa = 0x2E894, .record_dopo = 0x2E8A0,
+    .salto_su = 0x204F0,                     /* il pulsante rosso, letto dal salto da terra a $30328 */
 };
 
 const zool_indirizzi_t *zool_ind(void) {

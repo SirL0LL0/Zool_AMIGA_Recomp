@@ -22,6 +22,21 @@ level_modes    = []
 # Agganci (kind = "game_hook", game/zool_cd32.c):
 # il jsr automodificato del VBlank a $2ABD4: l'aggancio all'ingresso della destinazione dell'immagine
 # il nome nei record: attesa della riga 256 e cancellazione (zool_record_aggancio)
+# 16:9: la colonna dei nemici che nascono a destra, due colonne piu' in la' (zool_cd32.c)
+# pulsante Salto: il controllo del rosso nel salto da terra (zool_salto_a_terra)
+# pulsante Salto: il controllo del rosso nel salto dalla parete (zool_salto_a_terra)
+[[widescreen_site]]
+addr = 0x0300EE
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x030328
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x030692
+kind = "game_hook"
+
 [[widescreen_site]]
 addr = 0x02E894
 kind = "game_hook"
@@ -77,7 +92,7 @@ addr = 0x03CDE0
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x03CF2E
+addr = 0x03CF2A
 kind = "game_hook"
 
 [[widescreen_site]]
