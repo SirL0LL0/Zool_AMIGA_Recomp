@@ -4,40 +4,48 @@ Static recompilation of **Zool** (Amiga, Gremlin Graphics 1992) to a native Wind
 custom chips reimplemented in C and a **real 16:9 mode**: the level is wider at the sides, with real enemies and
 scenery there, not stretched pixels.
 
-One executable runs all three Amiga versions of the game, recognised from the file you give it:
+One executable runs five releases of the game (ECS, AGA and CD32), recognised from the file you give it:
 
 | Version | Files | Notes |
 |---|---|---|
-| **AGA** (A1200) | the two floppy disks as `.ipf` | the main target |
-| **ECS** (A500) | the two floppy disks as `.adf` | |
-| **CD32** | the European CD as `.cue` + `.bin` tracks | music from the CD audio tracks, CDXL intro |
+| **ECS** (A500) | the two floppy disks as `.ipf` (SPS 2426) | |
+| **AGA** (A1200) | the two floppy disks as `.ipf` (SPS 0893 or SPS 1675) | the main target |
+| **CD32 PAL** | the European CD as `.cue` + `.bin` tracks | music from the CD audio tracks, CDXL intro |
+| **CD32 NTSC** | the American CD as `.cue` + `.bin` | runs at 60 Hz, like on an NTSC CD32 |
 
 **No game files are included.** You need your own copy of the game (see [Supported versions](#supported-versions)).
 Download the latest build from [Releases](https://github.com/SirL0LL0/Zool_AMIGA_Recomp/releases).
 
 ## Supported versions
 
-The launcher and the executable recognise the files by their CRC32. Only these dumps are supported.
+The launcher and the executable recognise the files by their CRC32. Only these dumps are supported. In the
+launcher the **Version** menu lists them in this order; it finds the files in the folder of the last disk you
+chose, in its parent folder, or in an `originals/` folder next to the program, also in its subfolders.
 
-### AGA (A1200), two floppy disks, IPF (SPS / CAPS)
-
-Either pair works (same tracks, different IPF releases):
-
-| File | Size | CRC32 | SHA1 |
-|---|---|---|---|
-| `Zool_Disk1.ipf` (SPS release 81) | 1003013 | `8906A485` | `608d9b3f36e9f2ccd7509baf2516eede584c247d` |
-| `Zool_Disk2.ipf` (SPS release 81) | 1002507 | `2163A949` | `5451de0a95a02dce6bea996fd54d198d9588adee` |
-| `Zool_AGA_Disk1.ipf` (SPS release 83) | 1003445 | `4F08C516` | `6abe7b67a7923ee129f574be1bb34ab5546c207a` |
-| `Zool_AGA_Disk2.ipf` (SPS release 83) | 1002939 | `62341012` | `d5c7ce0b3e3f1991d90afc52afbaad41c7ca0af8` |
-
-### ECS (A500), two floppy disks, ADF
+### ECS (A500): Zool (1992)(Gremlin)[compilation Award Winners Gold Edition][2426], two IPF disks (SPS 2426)
 
 | File | Size | CRC32 | SHA1 |
 |---|---|---|---|
-| `Zool 1 (Gremlin) A.adf` | 901120 | `89E1A295` | `2c3182fb8482658bbd99c82fef6bdb645182515c` |
-| `Zool 1 (Gremlin) B.adf` | 901120 | `ED07F32A` | `2b92571879d02f7e1042444fc50c376e91e20859` |
+| `Zool_Disk1.ipf` | 1003013 | `56145174` | `8bebf4b3e79a4482168f6a9ac44a5341c0d1e40d` |
+| `Zool_Disk2.ipf` | 1002507 | `A5C7455A` | `e6bfa0bc958ef736446d62eb4bc202ca69349f9e` |
 
-### CD32, European CD (Redump), CUE + BIN
+### AGA (A1200): Zool (1992)(Gremlin)[0893], two IPF disks (SPS 0893)
+
+| File | Size | CRC32 | SHA1 |
+|---|---|---|---|
+| `Zool_Disk1.ipf` | 1003013 | `8906A485` | `608d9b3f36e9f2ccd7509baf2516eede584c247d` |
+| `Zool_Disk2.ipf` | 1002507 | `2163A949` | `5451de0a95a02dce6bea996fd54d198d9588adee` |
+
+### AGA (A1200): Zool (1993)(Gremlin)(AGA)[1675], two IPF disks (SPS 1675)
+
+Same tracks as SPS 0893, bit for bit (a different IPF release).
+
+| File | Size | CRC32 | SHA1 |
+|---|---|---|---|
+| `Zool_Disk1.ipf` | 1003445 | `4F08C516` | `6abe7b67a7923ee129f574be1bb34ab5546c207a` |
+| `Zool_Disk2.ipf` | 1002939 | `62341012` | `d5c7ce0b3e3f1991d90afc52afbaad41c7ca0af8` |
+
+### CD32 PAL: Zool - Ninja of the Nth Dimension (Europe), CUE + BIN (Redump)
 
 The CD is recognised from the `.cue` file; a different `.cue` also works if track 1 contains the same game
 executable (`zool`, CRC32 `41398958`). The audio tracks hold the music.
@@ -58,13 +66,24 @@ executable (`zool`, CRC32 `41398958`). The audio tracks hold the music.
 | `Zool - Ninja of the Nth Dimension (Europe) (Track 11).bin` | 44295216 | `274C6961` | `6a5b26a226de701850a8fe1f52643842de8a99fd` |
 | `Zool - Ninja of the Nth Dimension (Europe) (Track 12).bin` | 39127872 | `A74DB884` | `99a420347ce59363641bb5392ac91f4b973a7633` |
 
+### CD32 NTSC: Zool - Ninja of the Nth Dimension (USA), CUE + BIN (Redump)
+
+All the tracks are in one `.bin`. A different `.cue` also works if track 1 contains the same game executable
+(`zool`, CRC32 `6DA0D475`). This version runs at 60 Hz with NTSC timing, as on an American CD32 (on a PAL
+machine it only shows a warning).
+
+| File | Size | CRC32 | SHA1 |
+|---|---|---|---|
+| `Zool - Ninja of the Nth Dimension (USA).cue` | 807 | `B6EDA195` | `991ba76ed4a3299029b79a71f51555d08ff79e6c` |
+| `Zool - Ninja of the Nth Dimension (USA).bin` | 536477088 | `E2600A6F` | `ce55a20eb7db910a2b3df099da0fcd4c2c24a927` |
+
 ## Features
 
 - **Native PC program**: the 68000 code of the game is recompiled to C; Agnus/Alice, Denise/Lisa (bitplanes,
   dual playfield, AGA palette, sprites), copper, blitter, Paula and the CIAs are reimplemented in the runner.
   For the CD32 version a small AmigaOS (exec, dos, lowlevel, graphics, nonvolatile, cd.device) is provided.
-- **The disks are read directly**: IPF (AGA), ADF (ECS) and CUE/BIN (CD32), with no conversion step.
-- **Widescreen 16:9** (416 pixels instead of 320) in all three versions, switchable in the launcher or in the
+- **The disks are read directly**: IPF (ECS and AGA) and CUE/BIN (CD32), with no conversion step.
+- **Widescreen 16:9** (416 pixels instead of 320) in all versions, switchable in the launcher or in the
   in-game menu while playing: 4:3, 16:9 or **adaptive** (16:9 on a wide monitor, 4:3 on a 4:3 one).
 - **50 fps enemies**: the game scrolls at 50 frames per second but draws the enemies at 25; they can be drawn
   at 50 too (option, on by default).
@@ -95,14 +114,17 @@ clang (mingw target), CMake + Ninja, Python 3, the SDL2 development package (`-D
 
 ```
 git clone --recursive https://github.com/SirL0LL0/Zool_AMIGA_Recomp
-python tools/zool_disco.py Dischi_Originali build/dischi
+python tools/zool_disco.py "originals/Zool (1992)(Gremlin)[0893]" build/dischi
 python game/prepara_immagine.py
+python tools/zool_disco.py "originals/Zool (1992)(Gremlin)[compilation Award Winners Gold Edition][2426]" build/dischi_ecs
+python game/prepara_immagine.py --ecs
 cmake -S . -B build/cmake -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
 cmake --build build/cmake
 ```
 
-`Dischi_Originali/` holds your disk images (never committed). When the ADF and the CUE are there too, CMake
-builds the ECS and CD32 images itself (`tools/ecs_immagine`, `tools/cd32_immagine`); without them the executable
+`originals/` holds your disk images, one folder per release (never committed). The commands above make the AGA
+and ECS memory images (`build/zool_mem.bin`, `build/ecs_mem.bin`); when the two CD32 `.cue` files are in
+`originals/` too, CMake builds the CD32 images itself (`tools/cd32_immagine`). Without an image the executable
 contains only the versions it could build.
 
 Submodules: `external/m68k-recomp-core`, `external/recomp-ui` (branch `amiga`), `external/musashi`.

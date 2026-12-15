@@ -41,7 +41,32 @@ uint32_t zool_cd32_leggi(int i, uint32_t pos, uint8_t *b, uint32_t n);
 
 extern int g_amiga_aga;
 
-int zool_cd32(void) { return g_amiga_codice && !strcmp(g_amiga_codice->nome, "cd32"); }
+/* il CD europeo (PAL, "cd32") e quello americano (NTSC, "cd32us"): lo stesso codice a indirizzi un po' diversi */
+int zool_cd32_us(void) { return g_amiga_codice && !strcmp(g_amiga_codice->nome, "cd32us"); }
+int zool_cd32(void) { return g_amiga_codice && (!strcmp(g_amiga_codice->nome, "cd32") || zool_cd32_us()); }
+
+/* Gli indirizzi di questo file sono quelli del CD europeo; nel CD americano (tools/mappa_build.py, controllati
+ * istruzione per istruzione con tools/verifica_traduzione.py) sono questi.  A() traduce un indirizzo europeo,
+ * EU() riporta all'europeo il PC di un aggancio americano. */
+static const uint32_t s_us[][2] = {
+    { 0x2ABD6, 0x2ABE0 }, { 0x2ABDA, 0x2ABE4 }, { 0x3538C, 0x353C8 },          /* jsr del VBlank: operando, ritorno, rts */
+    { 0x30328, 0x30350 }, { 0x300EE, 0x30116 },                                /* salto da terra e dalla parete */
+    { 0x30692, 0x306CE }, { 0x3066A, 0x306A6 }, { 0x42A5A, 0x42A96 },          /* nemici a destra e a sinistra, W */
+    { 0x25D7C, 0x25D68 }, { 0x25F48, 0x25F34 }, { 0x25F4E, 0x25F3A },          /* partita nuova, attesa, scambio */
+    { 0x3B30E, 0x3B34A }, { 0x3B30C, 0x3B348 }, { 0x3B31C, 0x3B358 }, { 0x3B31A, 0x3B356 },  /* finestra oggetti */
+    { 0x3CC60, 0x3CC9C }, { 0x3CC58, 0x3CC94 },                                /* limite della mappa */
+};
+#define N_US ((int)(sizeof s_us / sizeof s_us[0]))
+static uint32_t A(uint32_t eu) {
+    if (!zool_cd32_us()) return eu;
+    for (int i = 0; i < N_US; i++) if (s_us[i][0] == eu) return s_us[i][1];
+    return eu;                                            /* le variabili da $20000 a $20B00 non cambiano */
+}
+static uint32_t EU(uint32_t pc) {
+    if (!zool_cd32_us()) return pc;
+    for (int i = 0; i < N_US; i++) if (s_us[i][1] == pc) return s_us[i][0];
+    return 0xFFFFFFFFu;
+}
 
 static int s_log = -1;
 static uint32_t s_heap = S_HEAP;
@@ -83,12 +108,16 @@ static FILE *s_cd_file;
 static uint32_t s_cd_io;                   /* l'IORequest in corso (0 = niente) */
 static int s_cd_traccia, s_cd_ultima, s_cd_pausa;
 static double s_cd_pos;                    /* in campioni a 44,1 kHz */
+static uint32_t s_cd_inizio, s_cd_campioni; /* la traccia nel suo file: inizio in byte, campioni (0 = fino alla fine) */
 static int s_cd_volume = 100;
 
 static int cd_apri_traccia(int t) {
     if (s_cd_file) { fclose(s_cd_file); s_cd_file = NULL; }
     const char *f = zool_cd32_traccia(t);
     if (f[0]) s_cd_file = fopen(f, "rb");
+    { void zool_cd32_traccia_limiti(int, uint32_t *, uint32_t *); uint32_t fine;
+      zool_cd32_traccia_limiti(t, &s_cd_inizio, &fine);
+      s_cd_campioni = fine > s_cd_inizio ? (fine - s_cd_inizio) / 4u : 0; }
     s_cd_traccia = t;
     s_cd_pos = 0;
     if (s_log < 0) s_log = getenv("ZOOL_LOG_OS") != NULL;
@@ -183,7 +212,9 @@ static void intro_cdxl(void) {
         for (uint32_t i = 0; i < audio && s_xl_scritto - s_xl_letto < sizeof s_xl_audio; i++)
             s_xl_audio[s_xl_scritto++ % sizeof s_xl_audio] = (int8_t)blocco[32 + tav + video + i];
         fotogrammi++;
-        for (int k = 0; k < 4 && !interrotta; k++) {
+        /* 12,5 fotogrammi al secondo: 4 quadri PAL, 4,8 NTSC (in media: 5, 5, 5, 5, 4) */
+        int quadri = g_amiga_ntsc ? (fotogrammi % 5 == 0 ? 4 : 5) : 4;
+        for (int k = 0; k < quadri && !interrotta; k++) {
             amiga_glue_salta_al_quadro();
             if (fotogrammi > 2 && fuoco_premuto()) interrotta = 1;
         }
@@ -209,8 +240,9 @@ static void cd_mixa(int16_t *buf, int n, int volume) {
         uint32_t primo = (uint32_t)s_cd_pos;
         int quanti = n - k < 2048 ? n - k : 2048;
         uint32_t serve = (uint32_t)((s_cd_pos + quanti * passo) - primo) + 2;
-        if (fseek(s_cd_file, (long)primo * 4, SEEK_SET)) { cd_ferma(); return; }
-        size_t letti = fread(blocco, 4, serve, s_cd_file);
+        if (s_cd_campioni && primo + serve > s_cd_campioni) serve = primo < s_cd_campioni ? s_cd_campioni - primo : 0;
+        if (fseek(s_cd_file, (long)s_cd_inizio + (long)primo * 4, SEEK_SET)) { cd_ferma(); return; }
+        size_t letti = serve ? fread(blocco, 4, serve, s_cd_file) : 0;
         if (letti < 2) {                                   /* finita: la prossima, o basta */
             if (s_cd_traccia < s_cd_ultima && cd_apri_traccia(s_cd_traccia + 1)) continue;
             cd_ferma();
@@ -534,9 +566,9 @@ int zool_cd32_sistema(uint32_t addr) {
  * l'aggancio sta all'ingresso della destinazione dell'immagine, $3538C, un rts condiviso; si devia solo
  * la chiamata che torna a $2ABDA */
 static int lavoro_del_quadro(void) {
-    if ((m68k_read32(g_cpu.A[7]) & 0xFFFFFFu) != 0x2ABDAu) return 0;
-    uint32_t vero = m68k_read32(0x2ABD6u) & 0xFFFFFFu;
-    if (vero == 0x3538Cu) return 0;
+    if ((m68k_read32(g_cpu.A[7]) & 0xFFFFFFu) != A(0x2ABDAu)) return 0;
+    uint32_t vero = m68k_read32(A(0x2ABD6u)) & 0xFFFFFFu;
+    if (vero == A(0x3538Cu)) return 0;
     call_by_address(vero);
     return 1;
 }
@@ -549,8 +581,10 @@ static int lavoro_del_quadro(void) {
 void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x);
 int zool_largo_aggancio(uint32_t pc);
 int zool_largo_attivo(void);
-int zool_cd32_istruzione(uint32_t pc) {
-    if (zool_largo_aggancio(pc)) return 1;               /* 16:9 (game/zool_spec.c, anche l'inizio del disegno) */
+int zool_cd32_istruzione(uint32_t pc_vero) {
+    if (zool_largo_aggancio(pc_vero)) return 1;          /* 16:9 (game/zool_spec.c, anche l'inizio del disegno) */
+    { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc_vero); }   /* il nome nei record */
+    uint32_t pc = EU(pc_vero);                           /* da qui gli indirizzi del CD europeo */
     /* 16:9: i nemici della mappa nascono a destra 10 colonne della mappa degli oggetti oltre la telecamera
      * ($3067A: 5 volte la larghezza W, cioe' 320 pixel; AGA ed ECS ne usano 12, W/2*12 a $F9C8/$FF66).  Nello
      * schermo largo (368 pixel) si vedevano nascere sotto il terreno e salire: qui due colonne in piu' (+W),
@@ -559,16 +593,15 @@ int zool_cd32_istruzione(uint32_t pc) {
      * di questa pressione e' gia' partito il rosso si spegne (tenendolo, Zool ripartiva da ogni parete toccata) */
     if (pc == 0x030328u || pc == 0x0300EEu) { void zool_salto_a_terra(void); zool_salto_a_terra(); return 0; }
     if (pc == 0x030692u) {
-        if (zool_largo_attivo()) g_cpu.A[4] += m68k_read32(0x42A5Au);
+        if (zool_largo_attivo()) g_cpu.A[4] += m68k_read32(A(0x42A5Au));
         return 0;
     }
     /* lo stesso a sinistra ($3065A: W prima della telecamera, 64 pixel): nello schermo largo (da -48) nascevano sul
      * bordo, in vista.  In 16:9 due colonne in piu' (-W) */
     if (pc == 0x03066Au) {
-        if (zool_largo_attivo()) g_cpu.A[4] -= m68k_read32(0x42A5Au);
+        if (zool_largo_attivo()) g_cpu.A[4] -= m68k_read32(A(0x42A5Au));
         return 0;
     }
-    { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc); }   /* il nome nei record */
     switch (pc) {
     case 0x03538Cu: return lavoro_del_quadro();
     case 0x025D7Cu: { void zool_trucchi_titolo(void); zool_trucchi_titolo(); return 0; }   /* partita nuova (AGA $6CAE) */
@@ -577,16 +610,16 @@ int zool_cd32_istruzione(uint32_t pc) {
     case 0x025F48u: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(0); return 0; }
     case 0x025F4Eu: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(1); return 0; }
     case 0x03B30Eu:
-        g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[1] - 0x64u + m68k_read16(0x3B30Cu));
+        g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[1] - 0x64u + m68k_read16(A(0x3B30Cu)));
         return 0;
     case 0x03B31Cu: {
-        uint16_t prima = (uint16_t)(g_cpu.D[1] + 0xC8u), n = m68k_read16(0x3B31Au);
+        uint16_t prima = (uint16_t)(g_cpu.D[1] + 0xC8u), n = m68k_read16(A(0x3B31Au));
         g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(prima - n);
         flag_sub(prima, n, 16, 1);
         return 0;
     }
     case 0x03CC60u:
-        flag_sub(m68k_read32(0x209B4u), m68k_read32(0x3CC58u), 32, 0);
+        flag_sub(m68k_read32(0x209B4u), m68k_read32(A(0x3CC58u)), 32, 0);
         return 0;
     }
     return 0;
@@ -604,6 +637,7 @@ void zool_cd32_quadro(uint64_t quadro) {
 /* le prove partono da build/cd32_mem.bin: il CD lo prende da ZOOL_CD32_CUE */
 void zool_cd32_avvia(void) {
     if (getenv("ZOOL_CD32_CUE")) zool_cd32_apri(getenv("ZOOL_CD32_CUE"));
+    amiga_imposta_ntsc(zool_cd32_us());                   /* il CD americano: NTSC, 60 quadri al secondo */
     g_amiga_aga = 1;                                      /* Akiko/Alice/Lisa: AGA */
     extern void (*g_amiga_audio_extra)(int16_t *buf, int n, int volume);
     g_amiga_audio_extra = cd_mixa;                        /* le tracce audio del CD */
@@ -613,13 +647,13 @@ void zool_cd32_avvia(void) {
     /* il "su" del joypad resta (nel CD32 la croce serve anche nei menu; il salto vero e' il rosso) */
     extern int (*g_amiga_in_gioco)(void);
     g_amiga_in_gioco = mai_in_gioco;
-    /* ExecBase: AttnFlags 68010|68020, VBlankFrequency 50, MaxLocMem 2 MB, versione 40 */
+    /* ExecBase: AttnFlags 68010|68020, VBlankFrequency 50 (NTSC 60), MaxLocMem 2 MB, versione 40 */
     m68k_write32(4, S_EXEC);
     m68k_write16(S_EXEC + 0x14u, 40);
     m68k_write32(S_EXEC + 0x3Eu, 0x200000u);
     m68k_write16(S_EXEC + 0x128u, 0x0003);
-    m68k_write8(S_EXEC + 0x212u, 50);
-    m68k_write8(S_EXEC + 0x213u, 50);
+    m68k_write8(S_EXEC + 0x212u, g_amiga_ntsc ? 60 : 50);
+    m68k_write8(S_EXEC + 0x213u, g_amiga_ntsc ? 60 : 50);
     m68k_write32(S_EXEC + 0x114u, S_TASK);                /* ThisTask */
     static const uint32_t basi[] = { S_LOWLEVEL, S_DOS, S_GFX, S_NV, S_CD };
     for (int i = 0; i < 5; i++) m68k_write16(basi[i] + 0x14u, 40);

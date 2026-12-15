@@ -16,7 +16,8 @@ Paula, CIA) e il campo visivo largo (tappa 4). Altri riferimenti: RockStarAteMyH
 sistema operativo), TotalChaosAGA711Recomp (il runner piu' recente).
 
 ## Struttura
-- `Dischi_Originali/` — i due IPF (dell'utente, ignorati da git: mai nel repository).
+- `originals/` — i dischi originali dell'utente, una cartella per uscita (ignorata da git: mai nel repository).
+  Prima si chiamava `Dischi_Originali/`.
 - `tools/zool_disco.py` — IPF → tracce decodificate (`build/dischi/zool1.trk`, `zool2.trk`, `zool1.cil0`).
   `tools/floppy.py` (lettore IPF di F1GP), `tools/crc_immagine.py`.
 - `game/prepara_immagine.py` + `game/fungus.py` — l'immagine `build/zool_mem.bin` (1 MB, vettori SSP ``/PC ``,
@@ -33,8 +34,10 @@ sistema operativo), TotalChaosAGA711Recomp (il runner piu' recente).
 
 ## Comandi
 ```
-python -I tools/zool_disco.py Dischi_Originali build/dischi
+python -I tools/zool_disco.py "originals/Zool (1992)(Gremlin)[0893]" build/dischi
 python -I game/prepara_immagine.py
+python -I tools/zool_disco.py "originals/Zool (1992)(Gremlin)[compilation Award Winners Gold Edition][2426]" build/dischi_ecs
+python -I game/prepara_immagine.py --ecs
 $env:PATH="$env:LOCALAPPDATA\retcomm\toolchains\cmake-clang-v1\latest\bin;$env:PATH"
 cmake -S . -B build/cmake -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
 cmake --build build/cmake
@@ -203,7 +206,7 @@ versione compilata (g_amiga_codici) con il primo disco trovato di quella version
 avvia quel file e il runner riconosce la versione dal CRC.  Si preseleziona la versione di `disco` in impostazioni.ini.
 File accettati *.ipf e *.adf.  Nel sottomodulo recomp-ui (fork, da committare): GameInfo.disc_selection_label ("Version")
 e disc_browse_no_number in fondo alla struttura, il menu anche sui sistemi a CRC (non solo con la verifica dei CD).
-Prove del launcher da build/<cartella> (cosi' ../../Dischi_Originali trova i dischi): LNG_TEST_HIDDEN=1
+Prove del launcher da build/<cartella> (cosi' ../../originals trova i dischi): LNG_TEST_HIDDEN=1
 AMIGA_SOLO_LAUNCHER=1 LNG_SCRIPT="wait:30;click:216,543;wait:10;click:150,619;shot:x.png;click:970,818;quit".
 **CD32** (game/zool_cd32.c, zool_cd32_disco.c, game_cd32.toml): il CD si riconosce dal CRC del .cue (CC517093) o, se
 diverso, dall'eseguibile `zool` (41398958) letto dalla traccia 1 (ISO9660).  Immagine = `zool` rilocato a $20000 in 2 MB
@@ -328,3 +331,33 @@ Parete: tenendo il rosso Zool ripartiva da ogni parete toccata (attaccarsi e rip
 a fine quadro non si vede).  Aggancio anche a $300EE (salto dalla parete, routine $300D8: parete e rosso = salto via),
 sempre zool_salto_a_terra.  Provato: tenuto, Zool resta attaccato; rilasciato e ripremuto, salta via.
 Ricorda all'utente: le modifiche del sottomodulo recomp-ui (launcher_binds.c, menu delle versioni) vanno committate nel suo fork.
+
+## Le cinque versioni supportate (14/12/2026, scelte dell'utente)
+Solo le uscite SPS dei floppy (il numero fra [ ]) e i due CD32; l'ADF "Zool 1 (Gremlin) A/B" (rimasterizzato, col trackdisk)
+non e' piu' supportato.  Nel menu "Version" del launcher, in quest'ordine (amiga_glue.c, cercate per CRC anche nelle
+sottocartelle: amiga_disco_cerca_crc):
+- ECS: Zool (1992)(Gremlin)[compilation Award Winners Gold Edition][2426] (IPF 56145174/A5C7455A) -> codice "ecs".
+- AGA: Zool (1992)(Gremlin)[0893] (8906A485/2163A949, la "SPS release 81" di prima) e Zool (1993)(Gremlin)(AGA)[1675]
+  (4F08C516/62341012, la "release 83"): stesse tracce, codice "aga".
+- CD32 PAL: Europe (.cue CC517093, zool 41398958) -> "cd32".  CD32 NTSC: USA (.cue B6EDA195, un solo .bin, zool 6DA0D475) -> "cd32us".
+**ECS 2426**: lo stesso trackloader dell'AGA (lettura $5910, scrittura $5BBE, esito $6056, disco $8BD4 con la cifra a $8AEE:
+zool_leggi_traccia/zool_scrivi_traccia/zool_cerca_disco in zool_spec.c).  Il loader a $70000 legge 44 tracce da $5F, FUNGUS,
+bra $73B2 a $6FA6 (prepara_immagine.py costruisci_ecs, zool_dischi.c costruisci con ecs=1); protezione: $7084 nop nop,
+$7088 jmp $7360.  Nell'immagine anche il loader (traccia 2 a $70000) con la sua lista copper $703A0 come la lascia.
+Gli indirizzi sono quelli dell'ADF di prima tradotti con tools/mappa_build.py (allinea i disassemblati) e
+tools/traduci_indirizzi.py, controllati con tools/verifica_traduzione.py (stessa istruzione a meno degli indirizzi):
+quasi tutto +$16 sotto $2300 e +$32 dopo $7900.  game/zool_ecs_immagine.c, tools/ecs_immagine.c, ecs_avvio.c tolti.
+Runner: il copper si ferma su una MOVE a un registro protetto (sotto $80 senza CDANG, sotto $40 anche con CDANG fuori
+dall'AGA): il gioco azzera la lista del loader e il copper, scorrendo gli zeri, arrivava ai buffer del disco e scriveva
+INTENA (interrupt con vettore 0, salto a $000000).  AGA e CD32 identici a prima.
+**CD32 NTSC (USA)**: lo stesso gioco con ~128 tratti di scarti diversi (tools/mappa_build.py).  game_cd32us.toml,
+immediati_cd32us.txt, funzioni_scoperte_cd32us.toml tradotti; zool_indirizzi s_cd32us; LARGO_CD32US/LARGO_V_CD32US;
+zool_cd32.c ha la tabella s_us (A() traduce un indirizzo europeo, EU() riporta il PC americano all'europeo).
+zool_cd32() vale per tutti e due, zool_cd32_us() solo per l'americano.  Differenze: lista del gioco $2C1CE (parte dalla
+riga $10), jsr del VBlank $2ABDE (operando $2ABE0, ritorno $2ABE4), lo scambio dei buffer dopo l'attesa e' una
+subroutine ($25F3A).  NTSC nel runner (amiga_imposta_ntsc, g_amiga_ntsc): 7.159.090 Hz, 262 righe, 60 quadri/s, Alice
+$33 in VPOSR, Paula 3.579.545 Hz, vsync ai multipli di 60, forma del pixel NTSC; ExecBase VBlankFrequency 60;
+l'intro CDXL 4,8 quadri a fotogramma.  In PAL il gioco mostra "not compatible with your PAL Amiga CD32".
+Il .cue a un solo .bin: zool_cd32_disco.c legge INDEX 00/01 (s_inizio/s_fine di ogni traccia), cd_mixa suona da li'.
+Savestate: stato_ecs_<n>.sav e stato_cd32us_<n>.sav (AGA e CD32 europeo: stato_<n>.sav come prima).
+Prove: ECS dall'IPF con fuoco a 600, 1000, 1400, 1800 (partita ~2100); CD32 USA fuoco a 400, 800, 1300, 1900, 2050.

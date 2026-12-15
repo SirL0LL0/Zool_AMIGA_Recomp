@@ -4,9 +4,10 @@ project(ZoolRecomp C CXX RC)
 # Zool (Amiga, Gremlin 1992) - port nativo per ricompilazione statica.
 #
 # Catena di lavoro:
-#   1. i floppy originali in Dischi_Originali/*.ipf
-#   2. python tools/zool_disco.py Dischi_Originali build/dischi   (tracce decodificate)
-#   3. python game/prepara_immagine.py                            (build/zool_mem.bin)
+#   1. i dischi originali in originals/<uscita>/ (IPF di ECS e AGA, .cue dei CD32)
+#   2. python tools/zool_disco.py "originals/Zool (1992)(Gremlin)[0893]" build/dischi       (tracce AGA)
+#      python tools/zool_disco.py "originals/...[2426]" build/dischi_ecs                     (tracce ECS)
+#   3. python game/prepara_immagine.py  e  --ecs                (build/zool_mem.bin, build/ecs_mem.bin)
 #   4. cmake -S . -B build/cmake -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 #   5. cmake --build build/cmake
 #
@@ -110,30 +111,19 @@ endfunction()
 
 zool_codice(aga "${ZOOL_IMAGE}" game.toml immediati_aga.txt funzioni_scoperte.toml)
 
-# La versione ECS ("Zool 1 (Gremlin) A.adf"): l'immagine la fa tools/ecs_immagine dall'ADF, con lo stesso
-# codice che usa l'eseguibile (game/zool_ecs_immagine.c).  Senza l'ADF la versione non c'e'.
-set(ZOOL_ECS_ADF "${CMAKE_SOURCE_DIR}/Dischi_Originali/Zool 1 (Gremlin) A.adf" CACHE FILEPATH
-    "Il disco A della versione ECS (ADF)")
-if(EXISTS "${ZOOL_ECS_ADF}")
-    add_executable(ecs_immagine tools/ecs_immagine.c game/zool_ecs_immagine.c
-                   "${MUSASHI_DIR}/m68kcpu.c" "${MUSASHI_GEN}/m68kops.c" "${MUSASHI_DIR}/softfloat/softfloat.c")
-    target_include_directories(ecs_immagine PRIVATE "${MUSASHI_DIR}" "${MUSASHI_GEN}")
-    target_compile_options(ecs_immagine PRIVATE -w)
-    set(ZOOL_ECS_IMAGE "${CMAKE_SOURCE_DIR}/build/ecs_mem.bin")
-    add_custom_command(
-        OUTPUT "${ZOOL_ECS_IMAGE}"
-        COMMAND ecs_immagine "${ZOOL_ECS_ADF}" "${ZOOL_ECS_IMAGE}"
-        DEPENDS ecs_immagine "${ZOOL_ECS_ADF}"
-        COMMENT "immagine ECS dall'ADF"
-        VERBATIM)
+# La versione ECS (SPS 2426, "Award Winners Gold Edition"): l'immagine la fa game/prepara_immagine.py --ecs dalle
+# tracce di tools/zool_disco.py (build/dischi_ecs), come l'AGA.  Senza l'immagine la versione non c'e'.
+set(ZOOL_ECS_IMAGE "${CMAKE_SOURCE_DIR}/build/ecs_mem.bin" CACHE FILEPATH
+    "Immagine di memoria ECS (game/prepara_immagine.py --ecs)")
+if(EXISTS "${ZOOL_ECS_IMAGE}")
     zool_codice(ecs "${ZOOL_ECS_IMAGE}" game_ecs.toml immediati_ecs.txt funzioni_scoperte_ecs.toml)
 else()
-    message(STATUS "Senza ${ZOOL_ECS_ADF}: niente versione ECS")
+    message(STATUS "Senza ${ZOOL_ECS_IMAGE}: niente versione ECS")
 endif()
 
 # La versione CD32 (il .cue del CD europeo e le sue tracce): l'immagine la fa tools/cd32_immagine dalla
 # traccia dati (game/zool_cd32_disco.c).  Senza il CD la versione non c'e'.
-set(ZOOL_CD32_CUE "${CMAKE_SOURCE_DIR}/Dischi_Originali/Zool - Ninja of the Nth Dimension (Europe).cue" CACHE FILEPATH
+set(ZOOL_CD32_CUE "${CMAKE_SOURCE_DIR}/originals/Zool - Ninja of the Nth Dimension (Europe)/Zool - Ninja of the Nth Dimension (Europe).cue" CACHE FILEPATH
     "Il .cue della versione CD32")
 if(EXISTS "${ZOOL_CD32_CUE}")
     add_executable(cd32_immagine tools/cd32_immagine.c game/zool_cd32_disco.c)
@@ -148,6 +138,22 @@ if(EXISTS "${ZOOL_CD32_CUE}")
     zool_codice(cd32 "${ZOOL_CD32_IMAGE}" game_cd32.toml immediati_cd32.txt funzioni_scoperte_cd32.toml)
 else()
     message(STATUS "Senza ${ZOOL_CD32_CUE}: niente versione CD32")
+endif()
+
+# La versione CD32 americana (NTSC): come quella europea, dal suo .cue (un solo .bin con tutte le tracce).
+set(ZOOL_CD32US_CUE "${CMAKE_SOURCE_DIR}/originals/Zool - Ninja of the Nth Dimension (USA)/Zool - Ninja of the Nth Dimension (USA).cue" CACHE FILEPATH
+    "Il .cue della versione CD32 americana")
+if(EXISTS "${ZOOL_CD32US_CUE}" AND TARGET cd32_immagine)
+    set(ZOOL_CD32US_IMAGE "${CMAKE_SOURCE_DIR}/build/cd32us_mem.bin")
+    add_custom_command(
+        OUTPUT "${ZOOL_CD32US_IMAGE}"
+        COMMAND cd32_immagine "${ZOOL_CD32US_CUE}" "${ZOOL_CD32US_IMAGE}"
+        DEPENDS cd32_immagine "${ZOOL_CD32US_CUE}"
+        COMMENT "immagine CD32 NTSC dal CD"
+        VERBATIM)
+    zool_codice(cd32us "${ZOOL_CD32US_IMAGE}" game_cd32us.toml immediati_cd32us.txt funzioni_scoperte_cd32us.toml)
+else()
+    message(STATUS "Senza ${ZOOL_CD32US_CUE}: niente versione CD32 NTSC")
 endif()
 
 # l'elenco delle versioni compilate, per il runner
@@ -181,7 +187,6 @@ add_executable(ZoolRecomp
     game/zool_debug.c
     game/zool_kit.c
     game/zool_dischi.c
-    game/zool_ecs_immagine.c
     game/zool_ecs.c
     game/zool_indirizzi.c
     game/zool_cd32.c

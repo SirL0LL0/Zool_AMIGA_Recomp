@@ -14,7 +14,9 @@
 #define SETTORE        2048u
 #define ZOOL_CD32_BASE 0x20000u
 #define ZOOL_CD32_MEM  0x200000u
-#define ZOOL_CD32_CRC_ESEGUIBILE 0x41398958u   /* `zool` del CD europeo */
+#define ZOOL_CD32_CRC_EU 0x41398958u           /* `zool` del CD europeo (PAL) */
+#define ZOOL_CD32_CRC_US 0x6DA0D475u           /* `zool` del CD americano (NTSC) */
+static int crc_eseguibile_ok(uint32_t c) { return c == ZOOL_CD32_CRC_EU || c == ZOOL_CD32_CRC_US; }
 
 uint32_t amiga_crc32(const uint8_t *p, size_t n);
 
@@ -22,6 +24,8 @@ typedef struct { char nome[64]; uint32_t lba, lun; } cd32_voce_t;
 
 static FILE *s_bin;                       /* la traccia 1 */
 static char s_tracce[100][600];           /* il file di ogni traccia (dal .cue), [1] = la traccia dati */
+static uint32_t s_inizio[100];            /* dove comincia la traccia nel suo file (INDEX 01), in byte */
+static uint32_t s_fine[100];              /* dove finisce (la traccia dopo nello stesso file), 0 = fine del file */
 static char s_cartella[512];              /* del cue: le tracce audio stanno li' */
 static cd32_voce_t s_voci[512];
 static int s_n_voci;
@@ -92,6 +96,9 @@ int zool_cd32_apri(const char *file) {
         char riga[600], file_ora[600] = "";
         bin[0] = 0;
         memset(s_tracce, 0, sizeof s_tracce);
+        memset(s_inizio, 0, sizeof s_inizio);
+        memset(s_fine, 0, sizeof s_fine);
+        int traccia_ora = 0;
         while (fgets(riga, sizeof riga, c)) {
             char *q = strstr(riga, "FILE \"");
             if (q) {
@@ -107,6 +114,19 @@ int zool_cd32_apri(const char *file) {
             if (q) {
                 int t = atoi(q + 6);
                 if (t > 0 && t < 100) snprintf(s_tracce[t], sizeof s_tracce[t], "%s", file_ora);
+                traccia_ora = t > 0 && t < 100 ? t : 0;
+                continue;
+            }
+            /* INDEX 00 (pregap) chiude la traccia prima nello stesso file, INDEX 01 apre questa (mm:ss:ff, 75 al
+             * secondo, settori da 2352 byte): il CD americano ha tutte le tracce in un solo .bin */
+            q = strstr(riga, "INDEX ");
+            int mm, ss, ff, ix;
+            if (q && traccia_ora && sscanf(q + 6, "%d %d:%d:%d", &ix, &mm, &ss, &ff) == 4) {
+                uint32_t byte = ((uint32_t)mm * 60u * 75u + (uint32_t)ss * 75u + (uint32_t)ff) * SETTORE_GREZZO;
+                int prima = traccia_ora - 1;
+                if (prima > 0 && !s_fine[prima] && !strcmp(s_tracce[prima], s_tracce[traccia_ora]) && (ix == 0 || ix == 1))
+                    s_fine[prima] = byte;
+                if (ix == 1) s_inizio[traccia_ora] = byte;
             }
         }
         fclose(c);
@@ -123,6 +143,11 @@ int zool_cd32_apri(const char *file) {
 const char *zool_cd32_cartella(void) { return s_cartella; }
 /* il file di una traccia (audio: 44,1 kHz, 16 bit, stereo, little endian), "" se non c'e' */
 const char *zool_cd32_traccia(int n) { return n > 0 && n < 100 ? s_tracce[n] : ""; }
+/* dove comincia e finisce nel suo file (byte; fine 0 = fino alla fine del file) */
+void zool_cd32_traccia_limiti(int n, uint32_t *inizio, uint32_t *fine) {
+    *inizio = n > 0 && n < 100 ? s_inizio[n] : 0;
+    *fine = n > 0 && n < 100 ? s_fine[n] : 0;
+}
 
 static int stesso_nome(const char *a, const char *b) {
     for (; *a && *b; a++, b++) if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
@@ -155,16 +180,16 @@ uint32_t zool_cd32_leggi(int i, uint32_t pos, uint8_t *b, uint32_t n) {
     return fatto;
 }
 
-/* l'eseguibile del CD (`zool`) con il CRC atteso: 1 = e' il CD di Zool */
+/* l'eseguibile del CD (`zool`) con il CRC atteso: 1 = il CD europeo (PAL), 2 = l'americano (NTSC), 0 = no */
 int zool_cd32_riconosci(const char *file) {
     if (!zool_cd32_apri(file)) return 0;
     int i = zool_cd32_cerca("zool");
     if (i < 0) return 0;
     uint32_t n = zool_cd32_lunghezza(i);
     uint8_t *d = malloc(n ? n : 1);
-    int ok = d && zool_cd32_leggi(i, 0, d, n) == n && amiga_crc32(d, n) == ZOOL_CD32_CRC_ESEGUIBILE;
+    uint32_t c = d && zool_cd32_leggi(i, 0, d, n) == n ? amiga_crc32(d, n) : 0;
     free(d);
-    return ok;
+    return c == ZOOL_CD32_CRC_EU ? 1 : c == ZOOL_CD32_CRC_US ? 2 : 0;
 }
 
 /* la memoria (ZOOL_CD32_MEM byte, azzerata) con `zool` rilocato: 1 = fatto */
@@ -173,7 +198,7 @@ int zool_cd32_immagine(uint8_t *mem, size_t lung, char *errore, size_t n_errore)
     int i = zool_cd32_cerca("zool");
     uint32_t n = zool_cd32_lunghezza(i);
     uint8_t *d = i >= 0 ? malloc(n) : NULL;
-    if (!d || zool_cd32_leggi(i, 0, d, n) != n || amiga_crc32(d, n) != ZOOL_CD32_CRC_ESEGUIBILE) {
+    if (!d || zool_cd32_leggi(i, 0, d, n) != n || !crc_eseguibile_ok(amiga_crc32(d, n))) {
         free(d);
         snprintf(errore, n_errore, "CD32: l'eseguibile zool del CD non e' quello atteso");
         return 0;

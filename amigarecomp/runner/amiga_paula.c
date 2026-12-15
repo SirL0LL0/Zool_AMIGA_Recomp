@@ -15,7 +15,7 @@
 #include "amiga_hw.h"
 #include <string.h>
 
-#define CLOCK_AUDIO   3546895.0           /* PAL */
+#define CLOCK_AUDIO   (g_amiga_ntsc ? 3579545.0 : 3546895.0)   /* PAL, NTSC */
 #define CLOCK_CPU     ((double)AMIGA_CLOCK_CPU)
 
 typedef struct {

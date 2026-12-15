@@ -1,79 +1,79 @@
-# Zool ECS ("Zool 1 (Gremlin) A/B.adf"): immediati riscritti dal gioco (codice automodificante), gli
+# Zool ECS (SPS 2426, Award Winners Gold Edition): immediati riscritti dal gioco (codice automodificante), gli
 # stessi di game/immediati_aga.txt ritrovati con tools/trova_indirizzi.py.  La larghezza della mappa la
-# scrive $F190-$F1D2 (AGA $E92A-$E96C).
+# scrive $F1C2-$F204 (AGA $E92A-$E96C).
 
-007408   divu.w #W,D0   ($F196; AGA $6CF4)
-01AE34   divu.w #W,D0   ($F1A6; AGA $1ABF2)
-01B276   mulu.w #W/2,D2 ($F1AC; AGA $1B044)
-01B2B4   mulu.w #W/2,D0 ($F1B2; AGA $1B082)
-01CF1E   mulu.w #W,D2   ($F1D2; AGA $1CC72)
-00FF66   adda.l #W/2*12,A4 ($F190; AGA $F9C8)
-01C8E2   adda.l #W*21,A6 ($F1BE; AGA $1C67E)
-00620A   adda.w #n,A3   (AGA $5B2C)
-01B81A   movea.l #tabella,A0 (AGA $1B5E8)
-00BA1E   move.w #n,BLTSIZE (AGA $BC62)
-01CE28   move.l #$0192xxxx,(A0)+: il colore del cielo, scritto a ogni riga della sfumatura da $1CCE6 (move.w (A3)+,$1CE2C)
+00743A   divu.w #W,D0   ($F1C8; AGA $6CF4)
+01AE66   divu.w #W,D0   ($F1D8; AGA $1ABF2)
+01B2A8   mulu.w #W/2,D2 ($F1DE; AGA $1B044)
+01B2E6   mulu.w #W/2,D0 ($F1E4; AGA $1B082)
+01CF50   mulu.w #W,D2   ($F204; AGA $1CC72)
+00FF98   adda.l #W/2*12,A4 ($F1C2; AGA $F9C8)
+01C914   adda.l #W*21,A6 ($F1F0; AGA $1C67E)
+006220   adda.w #n,A3   (AGA $5B2C)
+01B84C   movea.l #tabella,A0 (AGA $1B5E8)
+00BA50   move.w #n,BLTSIZE (AGA $BC62)
+01CE5A   move.l #$0192xxxx,(A0)+: il colore del cielo, scritto a ogni riga della sfumatura da $1CD18 (move.w (A3)+,$1CE5E)
 
-# il disegno degli oggetti in due larghezze (2 o 3 parole): $B3E8/$B41E riscrivono moduli e scorrimenti
-00B6E0   move.w #n,BLTAFWM
-00B6F0   move.w #n,BLTBMOD ($B6F2: $FFFE, $FFFC per gli oggetti tagliati a $B6A8)
-00B6F8   move.w #n,BLTAMOD ($B6FA)
-00B712   move.w #n,BLTCMOD ($B714: $AA o $AC)
-00B71A   move.w #n,BLTDMOD ($B71C)
-00B7B4   move.w #n,BLTSIZE
+# il disegno degli oggetti in due larghezze (2 o 3 parole): $B41A/$B450 riscrivono moduli e scorrimenti
+00B712   move.w #n,BLTAFWM
+00B722   move.w #n,BLTBMOD ($B724: $FFFE, $FFFC per gli oggetti tagliati a $B6DA)
+00B72A   move.w #n,BLTAMOD ($B72C)
+00B744   move.w #n,BLTCMOD ($B746: $AA o $AC)
+00B74C   move.w #n,BLTDMOD ($B74E)
+00B7E6   move.w #n,BLTSIZE
 
 # 16:9: le costanti della larghezza e dei buffer (tabella LARGO_ECS in game/zool_spec.c)
-01C9C0  mulu.w #$B0
-01CADC  mulu.w #$B0
-01CBCA  mulu.w #$B0
-00B5CC  mulu.w #$B0
-00B5E6  mulu.w #$B0
+01C9F2  mulu.w #$B0
+01CB0E  mulu.w #$B0
+01CBFC  mulu.w #$B0
 00B5FE  mulu.w #$B0
-01CBDE  addi.l: piani
-01CBF0  addi.l
-01CC02  addi.l
-01CC14  addi.l
-01CC3E  addi.l
-01CC48  addi.l
-01CC52  addi.l
-01CC5C  addi.l
-01C9DA  BLTDMOD dei tile
-01CB02  BLTDMOD dei tile
-00B4E8  oggetti: addi.w #$84,D7
-00B3F0  oggetti: move.w #$AA
-00B3F8
-00B426  oggetti: move.w #$AC
-00B42E
-00B4B6
-00B4BE
-00B46E  ritaglio: cmpi.l
-00B478
-00B488
-00B492
-00B89E  ripristino: subi.w #$84
-00B8AC
-00B624  oggetti: subi.w #$B0,D7
-00B7C8  oggetti: addi.l #$2C,D2
-0124FC  attivazione: move.w #n,$1ADD8
-012504
-012512
-01251A
-007424  buffer: move.l #$52700,$211C
-00742E
-007438
-007444
-007450
-007CCA
-007CD4
-007D22
-007D28
-007D2E  move.w #$3180,D0 (pulizia dei buffer)
-00912E
-009138
-01138E
-00B7DE  cmpi.l #$62700,$2120
-00B856
-00B882  move.l #$72700,D4
-01C912  movea.l #$72700,A0
-01C992
-01CA3A  suba.l #$72700,A0
+00B618  mulu.w #$B0
+00B630  mulu.w #$B0
+01CC10  addi.l: piani
+01CC22  addi.l
+01CC34  addi.l
+01CC46  addi.l
+01CC70  addi.l
+01CC7A  addi.l
+01CC84  addi.l
+01CC8E  addi.l
+01CA0C  BLTDMOD dei tile
+01CB34  BLTDMOD dei tile
+00B51A  oggetti: addi.w #$84,D7
+00B422  oggetti: move.w #$AA
+00B42A
+00B458  oggetti: move.w #$AC
+00B460
+00B4E8
+00B4F0
+00B4A0  ritaglio: cmpi.l
+00B4AA
+00B4BA
+00B4C4
+00B8D0  ripristino: subi.w #$84
+00B8DE
+00B656  oggetti: subi.w #$B0,D7
+00B7FA  oggetti: addi.l #$2C,D2
+01252E  attivazione: move.w #n,$1AE0A
+012536
+012544
+01254C
+007456  buffer: move.l #$52700,$2132
+007460
+00746A
+007476
+007482
+007CFC
+007D06
+007D54
+007D5A
+007D60  move.w #$3180,D0 (pulizia dei buffer)
+009160
+00916A
+0113C0
+00B810  cmpi.l #$62700,$2136
+00B888
+00B8B4  move.l #$72700,D4
+01C944  movea.l #$72700,A0
+01C9C4
+01CA6C  suba.l #$72700,A0

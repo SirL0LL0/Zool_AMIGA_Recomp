@@ -6,9 +6,13 @@
 #pragma once
 #include <stdint.h>
 
-#define AMIGA_CLOCK_CPU     7093790u             /* 68000 dell'Amiga PAL */
-#define AMIGA_CICLI_RIGA    454u                 /* riga PAL: 227 cicli colore */
-#define AMIGA_RIGHE_QUADRO  313u                 /* 50 Hz, quadro lungo */
+/* PAL di partenza; NTSC (amiga_imposta_ntsc, il CD32 americano): 7.159.090 Hz, 262 righe, 60 quadri al secondo */
+extern uint32_t g_amiga_clock_cpu, g_amiga_righe_quadro;
+extern int g_amiga_ntsc;
+void amiga_imposta_ntsc(int ntsc);
+#define AMIGA_CLOCK_CPU     g_amiga_clock_cpu    /* 68000 dell'Amiga: 7.093.790 Hz PAL */
+#define AMIGA_CICLI_RIGA    454u                 /* riga: 227 cicli colore */
+#define AMIGA_RIGHE_QUADRO  g_amiga_righe_quadro /* PAL 313 (50 Hz, quadro lungo), NTSC 262 */
 #define AMIGA_CICLI_QUADRO  (AMIGA_CICLI_RIGA * AMIGA_RIGHE_QUADRO)
 #define AMIGA_LARGHEZZA     512                  /* il framebuffer: overscan e schermo largo */
 #define AMIGA_ALTEZZA       288

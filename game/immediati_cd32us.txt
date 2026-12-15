@@ -1,0 +1,39 @@
+# Zool CD32: immediati riscritti dal gioco (codice automodificante), da ritrovare con tools/trova_indirizzi.py
+# dagli stessi dell'AGA (game/immediati_aga.txt).
+
+03BDBA   movea.l #tabella,A0 (scritto da $3CA52, $3CA66; AGA $1B5E8)
+
+# 16:9: le costanti della larghezza (tabella LARGO_CD32 in game/zool_spec.c; AGA in immediati_aga.txt)
+03CFDA   mulu.w #$B0
+03D0FC   mulu.w #$B0
+03D25E   mulu.w #$B0
+02B5AC   mulu.w #$B0
+02B5C6   mulu.w #$B0
+02B5DE   mulu.w #$B0
+03D272   addi.l: piani
+03D284   addi.l: piani
+03D296   addi.l: piani
+03D4C8   addi.l: piani
+03D4D8   addi.l: piani
+03D4E8   addi.l: piani
+03CFF4   BLTDMOD dei tile
+03D122   BLTDMOD dei tile
+02B4B8   oggetti: addi.w #$84,D7
+02B3C2   oggetti: move.w #$AA
+02B3CA   oggetti: move.w #$AA
+02B3F8   oggetti: move.w #$AC
+02B400   oggetti: move.w #$AC
+02B486   oggetti: move.w #$AC
+02B48E   oggetti: move.w #$AC
+02B43E   ritaglio: cmp.l #n,D6
+02B448   ritaglio
+02B458   ritaglio
+02B462   ritaglio
+02B8F6   ripristino: subi.w #$84
+02B904   ripristino
+02B616   oggetti: subi.w #$B0,D7
+02B7D6   oggetti: addi.l #$2C,D2
+032CA2   attivazione: move.w #n,$3B348
+032CAA   attivazione
+032CB8   attivazione
+032CC0   attivazione

@@ -50,7 +50,9 @@ void zool_stampa_miss(void);
 M68KState g_cpu;
 uint64_t  g_native_insn_count;
 uint32_t  g_cycle_accumulator;
-uint32_t  g_vblank_threshold = AMIGA_CICLI_QUADRO;
+uint32_t  g_amiga_clock_cpu = 7093790u, g_amiga_righe_quadro = 313u;
+int       g_amiga_ntsc;
+uint32_t  g_vblank_threshold = 454u * 313u;
 uint64_t  g_os_quadri, g_quadri_cpu;           /* quadri; quelli finiti perche' la CPU ha speso i cicli */
 uint64_t  g_tempo_attesa_us;                   /* tempo passato ad aspettare il quadro (debug) */
 static int s_quadro_saltato;                   /* il gioco aspetta (WaitTOF, Delay) */
@@ -59,7 +61,7 @@ static uint8_t *s_copertura;                   /* --debug: i punti di chiamata r
 uint32_t  g_amiga_cpu_x = 1;
 int       g_amiga_vblank_immagine;           /* dalle impostazioni, per game/zool_spec.c */
 int       g_amiga_salta_intro;               /* idem */
-static uint32_t s_soglia_quadro = AMIGA_CICLI_QUADRO;   /* la vera fine del quadro */
+static uint32_t s_soglia_quadro = 454u * 313u;          /* la vera fine del quadro */
 
 /* cicli per quadro contro il 68000 a 7,16 MHz: abbastanza perche' anche le scene
  * piu' pesanti della gara stiano in un VBlank (a 60 immagini al secondo) */
@@ -72,6 +74,14 @@ static void imposta_cpu(int a4000) {
     g_cycle_accumulator = g_cycle_accumulator / g_amiga_cpu_x * x;
     g_amiga_cpu_x = x;
     s_soglia_quadro = g_vblank_threshold = AMIGA_CICLI_QUADRO * x;
+}
+
+/* NTSC (il CD32 americano): clock, righe e quadri al secondo; si sceglie prima di far partire il gioco */
+void amiga_imposta_ntsc(int ntsc) {
+    g_amiga_ntsc = ntsc;
+    g_amiga_clock_cpu = ntsc ? 7159090u : 7093790u;
+    g_amiga_righe_quadro = ntsc ? 262u : 313u;
+    s_soglia_quadro = g_vblank_threshold = AMIGA_CICLI_QUADRO * g_amiga_cpu_x;
 }
 
 /* Il C generato chiama glue_check_vblank() quando i cicli superano
@@ -593,8 +603,9 @@ static void misura_monitor(void) {
     int d = s_win ? SDL_GetWindowDisplayIndex(s_win) : -1;
     int k = 0;
     if (d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 && m.refresh_rate > 0) {
-        k = (m.refresh_rate + 25) / 50;
-        if (k < 1 || abs(m.refresh_rate - 50 * k) > k || (k > 1 && !s_gl)) k = 0;
+        int hz = g_amiga_ntsc ? 60 : 50;                  /* i quadri al secondo del gioco */
+        k = (m.refresh_rate + hz / 2) / hz;
+        if (k < 1 || abs(m.refresh_rate - hz * k) > k || (k > 1 && !s_gl)) k = 0;
     }
     if (k != s_monitor_50) {
         s_monitor_50 = k;
@@ -1004,7 +1015,7 @@ static int carica_gioco(const char *file, int lingua, char *err, size_t ne) {
     fclose(f);
     if (!letto) { free(d); snprintf(err, ne, "Non riesco a leggere %s.", file); return 0; }
     uint32_t crc = amiga_crc32(d, (size_t)n);
-    /* un disco del gioco (IPF dell'AGA, ADF dell'ECS...): la versione la dice il disco, e la memoria
+    /* un disco del gioco (IPF di ECS e AGA, .cue del CD32): la versione la dice il disco, e la memoria
      * la costruisce il gioco (amiga_disco_base) */
     const char *versione = amiga_disco_versione(crc);
     if (versione) {
@@ -1162,43 +1173,67 @@ int main(int argc, char **argv) {
         memset(&gi, 0, sizeof gi);
         launcher_profile_apply("amiga", &gi);
         gi.default_settings = &predef;
-        /* La versione del gioco (AGA, ECS... quelle compilate, amiga_codice.h): il menu "Version" del
-         * launcher (il suo elenco dei dischi, GameInfo.discs), una voce per versione con il primo disco
-         * trovato di quella versione; "Gioca" avvia quel file e il runner riconosce la versione dal CRC.
-         * Si accettano solo i dischi conosciuti.  Le cartelle: quella del disco scelto l'ultima volta,
-         * o una di quelle solite. */
-        static const char *const cartelle[] = { "Dischi_Originali/", "../../Dischi_Originali/", "originali/", "" };
-        char cartella_scelta[512];
+        /* Le versioni del gioco: il menu "Version" del launcher (il suo elenco dei dischi, GameInfo.discs), una voce per
+         * uscita supportata (ECS, AGA, CD32), con il suo disco 1 o .cue cercato per CRC; "Gioca" avvia quel file e il
+         * runner riconosce la versione dal CRC.  Le cartelle: quella del disco scelto l'ultima volta (e la sua cartella
+         * madre), o una di quelle solite, con le sottocartelle (originals/<uscita>/). */
+        static const char *const cartelle[] = { "originals/", "../../originals/", "" };
+        char cartella_scelta[512], madre[512];
         snprintf(cartella_scelta, sizeof cartella_scelta, "%s", imp.disco);
         char *barra = strrchr(cartella_scelta, '/'), *barra2 = strrchr(cartella_scelta, '\\');
         if (barra2 && (!barra || barra2 > barra)) barra = barra2;
         if (barra) barra[1] = 0; else cartella_scelta[0] = 0;
-        static const struct { const char *nome, *etichetta, *file; } versioni[] = {
-            { "aga", "AGA - A1200 (floppy .ipf)", "Zool_AGA_Disk1.ipf" },
-            { "ecs", "ECS - A500 (floppy .adf)", "Zool 1 (Gremlin) A.adf" },
-            { "cd32", "CD32 (.cue)", "Zool - Ninja of the Nth Dimension (Europe).cue" },
+        snprintf(madre, sizeof madre, "%s", cartella_scelta);
+        if (madre[0]) {
+            madre[strlen(madre) - 1] = 0;
+            char *b = strrchr(madre, '/'), *b2 = strrchr(madre, '\\');
+            if (b2 && (!b || b2 > b)) b = b2;
+            if (b) b[1] = 0; else madre[0] = 0;
+        }
+        static const struct { const char *nome, *etichetta, *file; uint32_t crc; } versioni[] = {
+            { "ecs", "ECS - A500 (SPS 2426)", "Zool_Disk1.ipf", 0x56145174u },
+            { "aga", "AGA - A1200 (SPS 0893)", "Zool_Disk1.ipf", 0x8906A485u },
+            { "aga", "AGA - A1200 (SPS 1675)", "Zool_Disk1.ipf", 0x4F08C516u },
+            { "cd32", "CD32 - PAL (Europe)", "Zool - Ninja of the Nth Dimension (Europe).cue", 0xCC517093u },
+            { "cd32us", "CD32 - NTSC (USA)", "Zool - Ninja of the Nth Dimension (USA).cue", 0xB6EDA195u },
         };
         static RecompLauncherCDisc roster[8];
-        static char dischi[8][AMIGA_DISCHI][512];
+        static char dischi[8][512];
         int n_versioni = 0;
-        const char *versione_prima = imp.disco[0] ? amiga_disco_versione_file(imp.disco) : NULL;
-        io.disc_index = 1;
-        for (int c = 0; g_amiga_codici[c] && n_versioni < 8; c++)
-            for (unsigned v = 0; v < sizeof versioni / sizeof versioni[0]; v++) {
-                if (strcmp(versioni[v].nome, g_amiga_codici[c]->nome)) continue;
-                if (cartella_scelta[0]) amiga_disco_cerca_versione(cartella_scelta, versioni[v].nome, dischi[n_versioni]);
-                for (int i = 0; i < 4; i++) amiga_disco_cerca_versione(cartelle[i], versioni[v].nome, dischi[n_versioni]);
-                roster[n_versioni].number = n_versioni + 1;
-                roster[n_versioni].label = versioni[v].etichetta;
-                roster[n_versioni].path = dischi[n_versioni][0][0] ? dischi[n_versioni][0] : versioni[v].file;
-                if (versione_prima && !strcmp(versione_prima, versioni[v].nome)) io.disc_index = n_versioni + 1;
-                n_versioni++;
+        uint32_t crc_prima = 0;
+        if (imp.disco[0]) {
+            FILE *f = fopen(imp.disco, "rb");
+            if (f) {
+                static uint8_t buf[1 << 16];
+                uint32_t c = 0xFFFFFFFFu;
+                size_t n;
+                while ((n = fread(buf, 1, sizeof buf, f)) > 0)
+                    for (size_t i = 0; i < n; i++) { c ^= buf[i]; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u))); }
+                fclose(f);
+                crc_prima = ~c;
             }
+        }
+        io.disc_index = 1;
+        for (unsigned v = 0; v < sizeof versioni / sizeof versioni[0] && n_versioni < 8; v++) {
+            int compilata = 0;
+            for (int c = 0; g_amiga_codici[c]; c++) if (!strcmp(versioni[v].nome, g_amiga_codici[c]->nome)) compilata = 1;
+            if (!compilata) continue;
+            dischi[n_versioni][0] = 0;
+            if (cartella_scelta[0]) amiga_disco_cerca_crc(cartella_scelta, versioni[v].crc, dischi[n_versioni]);
+            if (!dischi[n_versioni][0] && madre[0]) amiga_disco_cerca_crc(madre, versioni[v].crc, dischi[n_versioni]);
+            for (int i = 0; i < 3 && !dischi[n_versioni][0]; i++)
+                amiga_disco_cerca_crc(cartelle[i], versioni[v].crc, dischi[n_versioni]);
+            roster[n_versioni].number = n_versioni + 1;
+            roster[n_versioni].label = versioni[v].etichetta;
+            roster[n_versioni].path = dischi[n_versioni][0] ? dischi[n_versioni] : versioni[v].file;
+            if (crc_prima == versioni[v].crc) io.disc_index = n_versioni + 1;
+            n_versioni++;
+        }
         gi.discs = roster;
         gi.num_discs = n_versioni;
         gi.disc_selection_label = "Version";
         gi.disc_browse_no_number = 1;
-        /* i CRC accettati: tutti i dischi conosciuti (IPF delle due uscite SPS, ADF) */
+        /* i CRC accettati: tutti i dischi conosciuti (IPF delle tre uscite SPS, i .cue dei due CD) */
         static uint32_t altri_crc[16];
         int n_crc = 0;
         for (uint32_t c, i = 1; (c = amiga_disco_crc((int)i)) != 0 && n_crc < 16; i++) altri_crc[n_crc++] = c;
@@ -1207,15 +1242,15 @@ int main(int argc, char **argv) {
         gi.accepted_crcs = altri_crc;
         gi.num_accepted_crcs = n_crc;
         gi.rom_noun = "Disk";
-        static const char *const schemi[] = { "*.ipf", "*.adf", "*.cue" };
+        static const char *const schemi[] = { "*.ipf", "*.cue" };
         gi.rom_patterns = schemi;
-        gi.num_rom_patterns = 3;
-        gi.rom_filter_desc = "The original disks (.ipf AGA, .adf ECS, .cue CD32)";
+        gi.num_rom_patterns = 2;
+        gi.rom_filter_desc = "The original disks (.ipf ECS and AGA, .cue CD32)";
         gi.widescreen_supported = 1;
         gi.adaptive_view_supported = 1;              /* Formato: 4:3, 16:9, adattivo */
         gi.has_vsync = 1;
         file = roster[io.disc_index - 1].path;
-        gi.region = "PAL";
+        gi.region = "PAL / NTSC";
         static const char *const lingue[] = { "Italiano", "English" };
         gi.language_labels = lingue;
         gi.num_languages = 2;
@@ -1247,7 +1282,7 @@ int main(int argc, char **argv) {
             "Deletes impostazioni.ini and puts back this launcher's settings.",
             "Cancella impostazioni.ini e rimette le impostazioni di questo launcher.",
             "All settings restored to their defaults.", "Tutte le impostazioni sono tornate come all'inizio.",
-            "The original disks (.ipf AGA, .adf ECS, .cue CD32)", "I dischi originali (.ipf AGA, .adf ECS, .cue CD32)",
+            "The original disks (.ipf ECS and AGA, .cue CD32)", "I dischi originali (.ipf ECS e AGA, .cue CD32)",
             "Version", "Versione",
             "Input source", "Comandi da modificare",
             "Smooth pixels", "Pixel morbidi",

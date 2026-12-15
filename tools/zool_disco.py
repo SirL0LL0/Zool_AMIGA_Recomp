@@ -28,7 +28,8 @@ N_TRACCE = 160
 
 # CRC32 dei file IPF originali (SPS): solo questi sono accettati
 CRC_DISCHI = {0x8906A485: 1, 0x2163A949: 2,     # SPS release 81
-              0x4F08C516: 1, 0x62341012: 2}     # SPS release 83: stesse tracce, bit per bit
+              0x4F08C516: 1, 0x62341012: 2,     # SPS release 83: stesse tracce, bit per bit
+              0x56145174: 1, 0xA5C7455A: 2}     # SPS 2426 (ECS, compilation Award Winners Gold Edition)
 
 # tracce vuote o non scritte sui dischi originali (il gioco non le legge)
 VUOTE = {1: {0, 1, 159}, 2: {159}}

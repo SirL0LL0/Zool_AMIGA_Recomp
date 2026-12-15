@@ -1,0 +1,120 @@
+# game_cd32us.toml - Zool CD32 NTSC ("Zool - Ninja of the Nth Dimension (USA)", bin/cue): gli indirizzi del CD
+# europeo (game_cd32.toml) tradotti con tools/mappa_build.py
+#
+# L'immagine nasce da game/zool_cd32_disco.c (tools/cd32_immagine.c per la build): l'eseguibile `zool`
+# della traccia dati rilocato a $20000 in 2 MB (vettori SSP $1FF00, PC $20000).  Il sistema operativo
+# (exec, lowlevel, dos, graphics, nonvolatile, cd.device) lo fa finto game/zool_cd32.c.
+
+[game]
+output_prefix = "zool"
+discovery_files = ["funzioni_scoperte_cd32us.toml"]
+
+[ram_layout]
+game_mode      = 0x000000
+vint_runcount  = 0x000000
+vint_routine   = 0x000000
+plc_pending    = 0x000000
+initial_ssp    = 0x01FF00
+vbla_stack     = 0x01FF00
+intr_stack     = 0x01FF00
+player_object  = 0x000000
+level_modes    = []
+
+# Agganci (kind = "game_hook", game/zool_cd32.c):
+# il jsr automodificato del VBlank a $2ABD4: l'aggancio all'ingresso della destinazione dell'immagine
+# il nome nei record: attesa della riga 256 e cancellazione (zool_record_aggancio)
+# 16:9: la colonna dei nemici che nascono a destra, due colonne piu' in la' (zool_cd32.c)
+# pulsante Salto: il controllo del rosso nel salto da terra (zool_salto_a_terra)
+# pulsante Salto: il controllo del rosso nel salto dalla parete (zool_salto_a_terra)
+# 16:9: la colonna dei nemici che nascono a sinistra, due colonne piu' in la' (zool_cd32.c)
+[[widescreen_site]]
+addr = 0x0306A6
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x030116
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x030350
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x0306CE
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x02E8BC
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x02E8C8
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x0353C8
+kind = "game_hook"
+
+# immediati di addi/subi/cmpi riscritti dal gioco: l'istruzione dopo
+[[widescreen_site]]
+addr = 0x03B34A
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03B358
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CC9C
+kind = "game_hook"
+
+# partita nuova, dopo move.w $25B14,$20450 (AGA $6CAE): il mondo dei trucchi
+[[widescreen_site]]
+addr = 0x025D68
+kind = "game_hook"
+
+# oggetti a 50 al secondo e savestate: l'attesa del VBlank ($25F48, jsr $2B2EC), lo scambio dei buffer,
+# l'inizio del disegno degli oggetti (AGA $6DB0, $6DB6, $BA1C)
+[[widescreen_site]]
+addr = 0x025F34
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x025F3A
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x02B81E
+kind = "game_hook"
+
+# 16:9 (game/zool_spec.c): le routine del motore dei tile in C (colonne a sinistra e a destra, righe in cima e
+# in fondo, la schermata intera) e il giro dell'anello (AGA $1C614, $1C65E, $1C6F6, $1C6AE, $1CC4A, $1CC0E)
+[[widescreen_site]]
+addr = 0x03CDD4
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CE1C
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CF66
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03CEC0
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03D4F8
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03D4AE
+kind = "game_hook"
+
+[functions]
+# $20000 l'ingresso (jmp $25C20), $25C20 l'avvio, $2AB88 la routine del VBlank (lowlevel AddVBlankInt)
+extra = [0x020000, 0x025C20, 0x02AB88,
+         # le routine che il gioco scrive nell'operando del jsr a $2ABDE
+         0x0353C8, 0x026BCC, 0x0271F2, 0x0280C0, 0x02B334, 0x02DCC8, 0x030494]

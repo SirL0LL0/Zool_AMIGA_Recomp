@@ -268,8 +268,9 @@ static uint16_t leggi_custom(uint32_t off) {
     uint32_t riga = t / AMIGA_CICLI_RIGA, h = (t % AMIGA_CICLI_RIGA) / 2;
     switch (off) {
     case 0x002: return (uint16_t)(s_dmacon | (s_blit_zero ? 0x2000 : 0));
-    /* VPOSR: quadro lungo, id di Agnus PAL (Alice AGA $23, ECS 8372 $20) */
-    case 0x004: return (uint16_t)(0x8000u | (g_amiga_aga ? 0x2300u : 0x2000u) | ((riga >> 8) & 1));
+    /* VPOSR: quadro lungo, id di Agnus (Alice AGA $23, ECS 8372 $20; NTSC $33/$30) */
+    case 0x004: return (uint16_t)(0x8000u | (g_amiga_aga ? 0x2300u : 0x2000u) | (g_amiga_ntsc ? 0x1000u : 0u) |
+                                  ((riga >> 8) & 1));
     case 0x07C: return g_amiga_aga ? 0x00F8 : 0x00FC;            /* DENISEID: Lisa o ECS Denise */
     case 0x006: g_amiga_letture_vhpos++; return (uint16_t)((riga & 0xFF) << 8 | (h & 0xFF));
     case 0x00A: return (uint16_t)((s_my & 0xFF) << 8 | (s_mx & 0xFF));
@@ -601,6 +602,10 @@ static void disegna(void) {
             pc += 4;
             if (!(i1 & 1)) {                                   /* MOVE */
                 uint32_t reg = i1 & 0x1FE;
+                /* registri protetti: senza CDANG (COPCON bit 1) sotto $80, con CDANG sotto $40 (OCS/ECS; l'AGA
+                 * con CDANG li scrive tutti).  Una MOVE li' ferma il copper fino al quadro dopo (Zool ECS SPS 2426:
+                 * la lista del loader azzerata dal gioco, poi i buffer del disco) */
+                if (reg < 0x80 && (!(s_custom[0x2E / 2] & 2) || (reg < 0x40 && !g_amiga_aga))) { fermo = 1; break; }
                 if (s_log_copper) fprintf(stderr, "[cop] q%lu riga %d $%06X %03X=%04X\n", s_quadri, riga, pc - 4, reg, i2);
                 scrivi_custom(reg, i2);
                 s_pennello += 8;                                   /* una MOVE: 4 colour clock */

@@ -56,11 +56,44 @@ def costruisci(cartella_dischi):
     return mem, lung
 
 
+def costruisci_ecs(cartella_dischi):
+    """La versione ECS (SPS 2426, "Award Winners Gold Edition"): lo stesso trackloader, ma il loader a $70000
+    legge 10 + 34 tracce da $5F a $1000, decomprime ("*FUNGUS*"), scrive bra $73B2 a $6FA6 e salta a $1002.
+    La protezione col manuale: dopo l'attesa del fuoco a $707C il bne diventa due nop e $7088 jmp $7360
+    (come l'ADF rimasterizzato: $705E, $7062 jmp $732E)."""
+    trk = open(os.path.join(cartella_dischi, "zool1.trk"), "rb").read()
+    mem = bytearray(CHIP)
+    for i in range(44):
+        mem[0x1000 + i * TRACCIA:0x1000 + (i + 1) * TRACCIA] = trk[(0x5F + i) * TRACCIA:(0x60 + i) * TRACCIA]
+    marca = mem.find(b"*FUNGUS*", 0x1000)
+    lung = fungus.l32(mem, marca - 4)
+    fine = fungus.decrunch(mem, 0x1000, 0x1000)
+    if fine != 0x1000:
+        raise SystemExit("decompressione finita a $%X invece di $1000" % fine)
+    mem[0x6FA6:0x6FAA] = bytes.fromhex("6000040A")
+    assert mem[0x7084:0x708E] == bytes.fromhex("6600FFF223FC0001F39C"), mem[0x7084:0x708E].hex()
+    mem[0x7084:0x708E] = bytes.fromhex("4E714E714EF900007360")
+    # il loader resta a $70000 (traccia 2) e il copper parte dalla sua lista ($703A0): senza, il copper legge
+    # quello che c'e' li' (anche i buffer del trackloader) e scrive spazzatura nei registri, INTENA compreso.
+    # Lo stato in cui la lascia prima di jmp $1002: puntatori dei piani, DDFSTRT, contatore, colori ($70222)
+    mem[0x70000:0x71800] = trk[2 * TRACCIA:3 * TRACCIA]
+    mem[0x70464] = 0xFF
+    mem[0x703B6] = 0xDC
+    for a, v in ((0x703CE, 0x35B8), (0x703D6, 0x5DB8), (0x703DE, 0x85B8), (0x703E6, 0xADB8)):
+        mem[a:a + 2] = v.to_bytes(2, "big")
+    for i in range(31):
+        mem[0x703EA + 4 * i:0x703EC + 4 * i] = mem[0x70222 + 2 * i:0x70224 + 2 * i]
+    mem[0:4] = 0x7FFFE.to_bytes(4, "big")
+    mem[4:8] = INGRESSO.to_bytes(4, "big")
+    return mem, lung
+
+
 def main():
     argomenti = [x for x in sys.argv[1:] if not x.startswith("--")]
-    cartella = argomenti[0] if argomenti else os.path.join("build", "dischi")
-    uscita = argomenti[1] if len(argomenti) > 1 else os.path.join("build", "zool_mem.bin")
-    mem, lung = costruisci(cartella)
+    ecs = "--ecs" in sys.argv
+    cartella = argomenti[0] if argomenti else os.path.join("build", "dischi_ecs" if ecs else "dischi")
+    uscita = argomenti[1] if len(argomenti) > 1 else os.path.join("build", "ecs_mem.bin" if ecs else "zool_mem.bin")
+    mem, lung = costruisci_ecs(cartella) if ecs else costruisci(cartella)
     os.makedirs(os.path.dirname(uscita) or ".", exist_ok=True)
     with open(uscita, "wb") as f:
         f.write(mem)

@@ -39,18 +39,20 @@ extern uint64_t g_os_quadri;
 
 /* ------------------------------------------------------------ i dischi */
 
+int zool_ecs(void);
 static uint8_t *s_trk[3];          /* [1], [2]: 160 tracce da $1800 byte */
 static int s_disco = 1;            /* il disco nel drive */
 
-/* le tracce: dagli IPF letti all'avvio (game/zool_dischi.c), altrimenti (prove con zool_mem.bin)
- * da build/dischi/zool<n>.trk di tools/zool_disco.py */
+/* le tracce: dagli IPF letti all'avvio (game/zool_dischi.c), altrimenti (prove con zool_mem.bin o ecs_mem.bin)
+ * da build/dischi/zool<n>.trk (ECS build/dischi_ecs) di tools/zool_disco.py */
 extern uint8_t *g_zool_tracce[3];
 static uint8_t *leggi_trk(int n) {
     if (g_zool_tracce[n]) return g_zool_tracce[n];
     static const char *const cartelle[] = { NULL, "dischi", "../dischi", "build/dischi" };
+    static const char *const cartelle_ecs[] = { NULL, "dischi_ecs", "../dischi_ecs", "build/dischi_ecs" };
     char nome[600];
     for (int i = 0; i < 4; i++) {
-        const char *c = i == 0 ? getenv("ZOOL_DISCHI") : cartelle[i];
+        const char *c = i == 0 ? getenv("ZOOL_DISCHI") : zool_ecs() ? cartelle_ecs[i] : cartelle[i];
         if (!c) continue;
         snprintf(nome, sizeof nome, "%s/zool%d.trk", c, n);
         FILE *f = fopen(nome, "rb");
@@ -77,8 +79,10 @@ static int s_log_disco = -1;
  * $521C legge la traccia (A4) nel buffer: DMA, attesa di DSKBLK, decodifica, 16 tentativi.
  * $54CA scrive il buffer gia' codificato in MFM da $5442 (che resta com'era in ($3820,A4)).
  * Tutte le letture passano da $521C ($503C traccia intera, $5858 file della directory) e
- * tutte le scritture da $54CA: si agganciano quelle due. */
-static void leggi_traccia(void) {
+ * tutte le scritture da $54CA: si agganciano quelle due.  ECS (SPS 2426): lo stesso trackloader a $5910/$5BBE,
+ * esito a $6056 (game/zool_ecs.c). */
+#define ESITO_DISCO (zool_ecs() ? 0x6056u : 0x5962u)
+void zool_leggi_traccia(void) {
     uint32_t a4 = g_cpu.A[4] & 0xFFFFFFu, t = m68k_read16(a4), buf = a4 + 0x3820u;
     if (s_log_disco < 0) s_log_disco = getenv("ZOOL_LOG_DISCO") != NULL;
     if (s_log_disco)
@@ -90,22 +94,22 @@ static void leggi_traccia(void) {
         const uint8_t *src = s_trk[s_disco] + t * TRACCIA;
         for (uint32_t i = 0; i < TRACCIA; i++) m68k_write8(buf + i, src[i]);
     }
-    m68k_write16(0x5962, esito);
+    m68k_write16(ESITO_DISCO, esito);
 }
 
-static void scrivi_traccia(void) {
+void zool_scrivi_traccia(void) {
     uint32_t a4 = g_cpu.A[4] & 0xFFFFFFu, t = m68k_read16(a4), buf = a4 + 0x3820u;
     fprintf(stderr, "[disco] q%llu disco %d scrive la traccia %u\n", (unsigned long long)g_os_quadri, s_disco, t);
     if (t < N_TRACCE && s_trk[s_disco])
         for (uint32_t i = 0; i < TRACCIA; i++) s_trk[s_disco][t * TRACCIA + i] = m68k_read8(buf + i);
-    m68k_write16(0x5962, 0);
+    m68k_write16(ESITO_DISCO, 0);
 }
 
 /* $88A8: "c'e' il disco N?" con N = la cifra in $87C2 ('1' o '2'); il gioco legge la
  * directory (traccia 3) e cerca "diskN.dsk".  Il cambio disco lo fa il port: e' sempre
- * quello giusto. */
-static void cerca_disco(void) {
-    int n = m68k_read8(0x87C2u) - '0';
+ * quello giusto.  ECS: $8BD4, la cifra in $8AEE. */
+void zool_cerca_disco(void) {
+    int n = m68k_read8(zool_ecs() ? 0x8AEEu : 0x87C2u) - '0';
     if ((n == 1 || n == 2) && n != s_disco) {
         fprintf(stderr, "[disco] q%llu il gioco vuole il disco %d\n", (unsigned long long)g_os_quadri, n);
         s_disco = n;
@@ -337,6 +341,24 @@ static const largo_t LARGO_CD32[] = {
     { 0x32C86, 2, 0xC8, 0x128 }, { 0x3B30C, 2, 0x64, 0x94 }, { 0x3B31A, 2, 0xC8, 0x128 },
 };
 
+/* CD32 NTSC (USA): le stesse, tradotte con tools/mappa_build.py */
+static const largo_t LARGO_CD32US[] = {
+    { 0x3CFDC, 2, 0xB0, 0xE0 }, { 0x3D0FE, 2, 0xB0, 0xE0 }, { 0x3D260, 2, 0xB0, 0xE0 },
+    { 0x2B5AE, 2, 0xB0, 0xE0 }, { 0x2B5C8, 2, 0xB0, 0xE0 }, { 0x2B5E0, 2, 0xB0, 0xE0 },
+    { 0x3D274, 4, 0x2C, 0x38 }, { 0x3D286, 4, 0x58, 0x70 }, { 0x3D298, 4, 0x84, 0xA8 },
+    { 0x3D4CA, 4, 0x2C, 0x38 }, { 0x3D4DA, 4, 0x2C, 0x38 }, { 0x3D4EA, 4, 0x2C, 0x38 },
+    { 0x2C394, 2, 0x84, 0xA8 }, { 0x2C398, 2, 0x24, 0x18 },
+    { 0x3CFF6, 2, 0x2A, 0x36 }, { 0x3D124, 2, 0x2A, 0x36 },
+    { 0x2B4BA, 2, 0x84, 0xB4 },
+    { 0x2B3C4, 2, 0xAA, 0xDA }, { 0x2B3CC, 2, 0xAA, 0xDA },
+    { 0x2B3FA, 2, 0xAC, 0xDC }, { 0x2B402, 2, 0xAC, 0xDC }, { 0x2B488, 2, 0xAC, 0xDC }, { 0x2B490, 2, 0xAC, 0xDC },
+    { 0x2B440, 4, 0x150, 0x120 }, { 0x2B44A, 4, 0x160, 0x130 }, { 0x2B45A, 4, 0x2C0, 0x2F0 }, { 0x2B464, 4, 0x2B0, 0x2E0 },
+    { 0x2B8F8, 2, 0x84, 0xA8 }, { 0x2B906, 2, 0x84, 0xA8 },
+    { 0x2B618, 2, 0xB0, 0xE0 }, { 0x2B7D8, 4, 0x2C, 0x38 },
+    { 0x32CA4, 2, 0xFA, 0x12A }, { 0x32CAC, 2, 0x1F4, 0x254 }, { 0x32CBA, 2, 0x64, 0x94 },
+    { 0x32CC2, 2, 0xC8, 0x128 }, { 0x3B348, 2, 0x64, 0x94 }, { 0x3B356, 2, 0xC8, 0x128 },
+};
+
 static const zool_largo_t LARGO_V_AGA = {
     LARGO_AGA, (int)(sizeof LARGO_AGA / sizeof LARGO_AGA[0]), 0xC334,
     0x1C72E, 0x1C798, 0x1C852, 0x1C614, 0x1C65E, 0x1C6F6, 0x1C6AE, 0x1CC0E, 0x1CC4A,
@@ -351,44 +373,52 @@ static const zool_largo_t LARGO_V_CD32 = {
     0x20006, { 0x52600, 0x62700, 0x72800 }, { 0x24FC4, 0x25564 }, 0x009F00,
     0x2B7E4, 0x3C, 80, 40, { 0 }, { 0 },
 };
+static const zool_largo_t LARGO_V_CD32US = {
+    LARGO_CD32US, (int)(sizeof LARGO_CD32US / sizeof LARGO_CD32US[0]), 0x2C1CE,
+    0x3CFA6, 0x3D016, 0x3D0D6, 0x3CDD4, 0x3CE1C, 0x3CF66, 0x3CEC0, 0x3D4AE, 0x3D4F8,
+    0x44658, 0x209B4, 0x209B8, 0x42A96, 0x3CC94, 0x20480, 0x209D0,
+    0x20006, { 0x52600, 0x62700, 0x72800 }, { 0x24FB0, 0x25550 }, 0x009F00,
+    0x2B81E, 0x3C, 80, 40, { 0 }, { 0 },
+};
 /* ECS: lo stesso motore dei tile (+$264 dall'AGA), 4 piani senza dual playfield.  Il giro dell'anello
  * scrive solo la meta' bassa dei puntatori e i buffer da $FC00 byte a $x2700 passerebbero un confine
  * di 64 KB: in 16:9 i tre buffer vanno a $100000, $110000, $120000 (la memoria e' di 2 MB, il gioco
  * crede di averne 1), con le costanti dei buffer nella tabella; $211C/$2120 si spostano cambiando. */
 static const largo_t LARGO_ECS[] = {
-    { 0x1C9C2, 2, 0xB0, 0xE0 }, { 0x1CADE, 2, 0xB0, 0xE0 }, { 0x1CBCC, 2, 0xB0, 0xE0 },
-    { 0xB5CE, 2, 0xB0, 0xE0 }, { 0xB5E8, 2, 0xB0, 0xE0 }, { 0xB600, 2, 0xB0, 0xE0 },
-    { 0x1CBE0, 4, 0x2C, 0x38 }, { 0x1CBF2, 4, 0x58, 0x70 }, { 0x1CC04, 4, 0x84, 0xA8 }, { 0x1CC16, 4, 0xB0, 0xE0 },
-    { 0x1CC40, 4, 0x2C, 0x38 }, { 0x1CC4A, 4, 0x2C, 0x38 }, { 0x1CC54, 4, 0x2C, 0x38 }, { 0x1CC5E, 4, 0x2C, 0x38 },
-    { 0xC166, 2, 0x84, 0xA8 }, { 0xC16A, 2, 0x84, 0xA8 },
-    { 0x1C9DC, 2, 0x2A, 0x36 }, { 0x1CB04, 2, 0x2A, 0x36 },
-    { 0xB4EA, 2, 0x84, 0xB4 },
-    { 0xB3F2, 2, 0xAA, 0xDA }, { 0xB3FA, 2, 0xAA, 0xDA },
-    { 0xB428, 2, 0xAC, 0xDC }, { 0xB430, 2, 0xAC, 0xDC }, { 0xB4B8, 2, 0xAC, 0xDC }, { 0xB4C0, 2, 0xAC, 0xDC },
-    { 0xB470, 4, 0x150, 0x120 }, { 0xB47A, 4, 0x160, 0x130 }, { 0xB48A, 4, 0x2C0, 0x2F0 }, { 0xB494, 4, 0x2B0, 0x2E0 },
-    { 0xB8A0, 2, 0x84, 0xA8 }, { 0xB8AE, 2, 0x84, 0xA8 },
-    { 0xB626, 2, 0xB0, 0xE0 }, { 0xB7CA, 4, 0x2C, 0x38 },
-    { 0x124FE, 2, 0xFA, 0x12A }, { 0x12506, 2, 0x1F4, 0x254 }, { 0x12514, 2, 0x64, 0x94 },
-    { 0x1251C, 2, 0xC8, 0x128 }, { 0x1ADD8, 2, 0x64, 0x94 }, { 0x1ADE6, 2, 0xC8, 0x128 },
+    { 0x1C9F4, 2, 0xB0, 0xE0 }, { 0x1CB10, 2, 0xB0, 0xE0 }, { 0x1CBFE, 2, 0xB0, 0xE0 },
+    { 0xB600, 2, 0xB0, 0xE0 }, { 0xB61A, 2, 0xB0, 0xE0 }, { 0xB632, 2, 0xB0, 0xE0 },
+    { 0x1CC12, 4, 0x2C, 0x38 }, { 0x1CC24, 4, 0x58, 0x70 }, { 0x1CC36, 4, 0x84, 0xA8 }, { 0x1CC48, 4, 0xB0, 0xE0 },
+    { 0x1CC72, 4, 0x2C, 0x38 }, { 0x1CC7C, 4, 0x2C, 0x38 }, { 0x1CC86, 4, 0x2C, 0x38 }, { 0x1CC90, 4, 0x2C, 0x38 },
+    { 0xC198, 2, 0x84, 0xA8 }, { 0xC19C, 2, 0x84, 0xA8 },
+    { 0x1CA0E, 2, 0x2A, 0x36 }, { 0x1CB36, 2, 0x2A, 0x36 },
+    { 0xB51C, 2, 0x84, 0xB4 },
+    { 0xB424, 2, 0xAA, 0xDA }, { 0xB42C, 2, 0xAA, 0xDA },
+    { 0xB45A, 2, 0xAC, 0xDC }, { 0xB462, 2, 0xAC, 0xDC }, { 0xB4EA, 2, 0xAC, 0xDC }, { 0xB4F2, 2, 0xAC, 0xDC },
+    { 0xB4A2, 4, 0x150, 0x120 }, { 0xB4AC, 4, 0x160, 0x130 }, { 0xB4BC, 4, 0x2C0, 0x2F0 }, { 0xB4C6, 4, 0x2B0, 0x2E0 },
+    { 0xB8D2, 2, 0x84, 0xA8 }, { 0xB8E0, 2, 0x84, 0xA8 },
+    { 0xB658, 2, 0xB0, 0xE0 }, { 0xB7FC, 4, 0x2C, 0x38 },
+    { 0x12530, 2, 0xFA, 0x12A }, { 0x12538, 2, 0x1F4, 0x254 }, { 0x12546, 2, 0x64, 0x94 },
+    { 0x1254E, 2, 0xC8, 0x128 }, { 0x1AE0A, 2, 0x64, 0x94 }, { 0x1AE18, 2, 0xC8, 0x128 },
     /* i buffer */
-    { 0x7426, 4, 0x52700, 0x100000 }, { 0x7430, 4, 0x62700, 0x110000 }, { 0x743A, 4, 0x52700, 0x100000 },
-    { 0x7446, 4, 0x62700, 0x110000 }, { 0x7452, 4, 0x72700, 0x120000 },
+    { 0x7458, 4, 0x52700, 0x100000 }, { 0x7462, 4, 0x62700, 0x110000 }, { 0x746C, 4, 0x52700, 0x100000 },
+    { 0x7478, 4, 0x62700, 0x110000 }, { 0x7484, 4, 0x72700, 0x120000 },
     /* $7CCA e $9120 (altri schermi, dopo aver cambiato lista) restano coi buffer di sempre */
-    { 0x1CA3C, 4, 0x72700, 0x120000 },                     /* suba.l #$72700,A0 (i tile nei tre buffer) */
-    { 0x11390, 4, 0x72700, 0x120000 }, { 0xB7E0, 4, 0x62700, 0x110000 }, { 0xB858, 4, 0x62700, 0x110000 },
-    { 0xB884, 4, 0x72700, 0x120000 }, { 0x1C914, 4, 0x72700, 0x120000 }, { 0x1C994, 4, 0x72700, 0x120000 },
+    { 0x1CA6E, 4, 0x72700, 0x120000 },                     /* suba.l #$72700,A0 (i tile nei tre buffer) */
+    { 0x113C2, 4, 0x72700, 0x120000 }, { 0xB812, 4, 0x62700, 0x110000 }, { 0xB88A, 4, 0x62700, 0x110000 },
+    { 0xB8B6, 4, 0x72700, 0x120000 }, { 0x1C946, 4, 0x72700, 0x120000 }, { 0x1C9C6, 4, 0x72700, 0x120000 },
 };
 static const zool_largo_t LARGO_V_ECS = {
-    LARGO_ECS, (int)(sizeof LARGO_ECS / sizeof LARGO_ECS[0]), 0xC14C,
-    0x1C992, 0x1C9FC, 0x1CAB6, 0x1C878, 0x1C8C2, 0x1C95A, 0x1C912, 0, 0x1CF08,
-    0x23B4C, 0x2106, 0x210A, 0x2205E, 0x1C70A, 0x148C, 0x2120,
-    0, { 0x52700, 0x62700, 0x72700 }, { 0x6346, 0x68E6 }, 0x000C80,
-    0xB7D8, 0x2C, 0, 0, { 0x100000, 0x110000, 0x120000 }, { 0x211C, 0x2120 },
+    LARGO_ECS, (int)(sizeof LARGO_ECS / sizeof LARGO_ECS[0]), 0xC17E,
+    0x1C9C4, 0x1CA2E, 0x1CAE8, 0x1C8AA, 0x1C8F4, 0x1C98C, 0x1C944, 0, 0x1CF3A,
+    0x23B7E, 0x211C, 0x2120, 0x22090, 0x1C73C, 0x14A2, 0x2136,
+    0, { 0x52700, 0x62700, 0x72700 }, { 0x635C, 0x68FC }, 0x000C80,
+    0xB80A, 0x2C, 0, 0, { 0x100000, 0x110000, 0x120000 }, { 0x2132, 0x2136 },
 };
 int zool_cd32(void);
 int zool_ecs(void);
 static const zool_largo_t *LG(void) {
-    return zool_cd32() ? &LARGO_V_CD32 : zool_ecs() ? &LARGO_V_ECS : &LARGO_V_AGA;
+    int zool_cd32_us(void);
+    return zool_cd32() ? (zool_cd32_us() ? &LARGO_V_CD32US : &LARGO_V_CD32) : zool_ecs() ? &LARGO_V_ECS : &LARGO_V_AGA;
 }
 
 /* un indirizzo dentro un buffer nell'altra sistemazione (ECS: i buffer del 16:9 sono altrove) */
@@ -982,9 +1012,9 @@ static int prima_istruzione(uint32_t pc) {
     case 0x00B82Cu:
         g_cpu.D[0] = (g_cpu.D[0] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[0] - 3u + m68k_read16(0xB82Au));
         return 0;
-    case 0x00521Cu: leggi_traccia(); return 1;
-    case 0x0054CAu: scrivi_traccia(); return 1;
-    case 0x0088A8u: cerca_disco(); return 0;     /* poi la routine vera */
+    case 0x00521Cu: zool_leggi_traccia(); return 1;
+    case 0x0054CAu: zool_scrivi_traccia(); return 1;
+    case 0x0088A8u: zool_cerca_disco(); return 0;     /* poi la routine vera */
     }
     return 0;
 }
@@ -1026,6 +1056,14 @@ static int al_miss(uint32_t addr) {
         fprintf(stderr, "[miss $%06X] quadro %llu, ritorno $%06X, D0=%08X A0=%06X\n", addr,
                 (unsigned long long)g_os_quadri, (uint32_t)m68k_read32(g_cpu.A[7]) & 0xFFFFFFu,
                 g_cpu.D[0], g_cpu.A[0] & 0xFFFFFFu);
+    if (getenv("ZOOL_DEBUG_MISS")) {
+        extern uint32_t g_amiga_ultimo_ritorno;
+        fprintf(stderr, "  A7=%06X ultimo ritorno=%06X pila:", g_cpu.A[7] & 0xFFFFFFu, g_amiga_ultimo_ritorno);
+        for (int i = 0; i < 12; i++) fprintf(stderr, " %08X", (uint32_t)m68k_read32(g_cpu.A[7] + 4u * i));
+        fprintf(stderr, "\n  A0-A6:");
+        for (int i = 0; i < 7; i++) fprintf(stderr, " %06X", g_cpu.A[i] & 0xFFFFFFu);
+        fprintf(stderr, "\n");
+    }
     zool_scoperta(addr, 1);
     zool_interpreta_fino_al_ritorno(addr);
     return 1;
@@ -1113,7 +1151,7 @@ static void prepara_smc(void) {
 void zool_record_carica(void);
 static void avvia_gioco(void) {
     if (zool_ecs()) {
-        s_trk[1] = leggi_trk(1);                          /* gli ADF: la musica si legge da qui */
+        s_trk[1] = leggi_trk(1);                          /* i dischi (anche la musica si legge da qui) */
         s_trk[2] = leggi_trk(2);
         g_amiga_audio_extra = zool_musica_mixa;           /* musica ed effetti insieme */
         prepara_smc();

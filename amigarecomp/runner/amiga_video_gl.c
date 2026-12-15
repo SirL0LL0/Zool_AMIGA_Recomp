@@ -93,7 +93,8 @@ static int s_intera = 1, s_aspetto = ASPETTO_PAL;
 void amiga_video_gl_scala_intera(int si) { s_intera = si != 0; }
 void amiga_video_gl_aspetto(int aspetto) { s_aspetto = aspetto >= 0 && aspetto < AMIGA_ASPETTI ? aspetto : ASPETTO_PAL; }
 double amiga_video_gl_par(int aspetto) {
-    return aspetto == ASPETTO_QUADRATI ? 1.0 : aspetto == ASPETTO_NTSC ? AMIGA_PAR_NTSC : AMIGA_PAR;
+    /* un gioco NTSC (il CD32 americano) con la forma PAL: quella NTSC, le sue ~200 righe riempiono il 4:3 */
+    return aspetto == ASPETTO_QUADRATI ? 1.0 : aspetto == ASPETTO_NTSC || g_amiga_ntsc ? AMIGA_PAR_NTSC : AMIGA_PAR;
 }
 
 const char *amiga_video_gl_nome(int modo) {

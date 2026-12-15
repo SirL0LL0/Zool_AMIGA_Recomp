@@ -10,6 +10,7 @@ __pycache__/
 # --- dati del gioco: MAI nel repository -----------------------------------
 # Il port e' una ricetta: si leggono dai floppy originali
 Dischi_Originali/
+originals/
 dati/
 saves/
 *.ipf

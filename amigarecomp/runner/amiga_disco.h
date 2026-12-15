@@ -15,6 +15,9 @@ int amiga_disco_tipo(uint32_t crc_file);
 const char *amiga_disco_versione(uint32_t crc_file);
 /* la versione di un file (NULL se non e' un disco conosciuto o non si legge) */
 const char *amiga_disco_versione_file(const char *percorso);
+/* il file con quel CRC32 nella cartella o in una sua sottocartella (originals/<uscita>/...): 1 = trovato */
+int amiga_disco_cerca_crc(const char *cartella, uint32_t crc, char percorso[512]);
+
 /* come amiga_disco_cerca, ma solo i dischi di quella versione */
 int amiga_disco_cerca_versione(const char *cartella, const char *versione, char percorsi[AMIGA_DISCHI][512]);
 /* i CRC conosciuti, dall'indice 0 (il disco 1); 0 dopo l'ultimo */

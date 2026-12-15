@@ -1,8 +1,8 @@
-# game_ecs.toml - Zool ECS ("Zool 1 (Gremlin) A/B.adf")
+# game_ecs.toml - Zool ECS (SPS 2426, "Award Winners Gold Edition", due IPF)
 #
-# L'immagine nasce da game/zool_ecs_immagine.c (tools/ecs_immagine.c per la build): la memoria al salto
-# a $800, il caricatore nuovo che ritocca il gioco e salta a $1002 (vettori SSP $7FFFE, PC $800).
-# Gli indirizzi sono quelli dell'AGA ritrovati con tools/trova_indirizzi.py (documentazione/analisi.md).
+# L'immagine e' quella del salto a $1002 (game/prepara_immagine.py --ecs, in C game/zool_dischi.c): 44 tracce
+# da $5F decompresse, bra a $6FA6, protezione del manuale saltata a $7084.  Vettori SSP $7FFFE, PC $1002.
+# Gli indirizzi sono quelli dell'ADF rimasterizzato di prima tradotti con tools/mappa_build.py.
 
 [game]
 output_prefix = "zool"
@@ -20,141 +20,144 @@ player_object  = 0x000000
 level_modes    = []
 
 # Agganci (kind = "game_hook", game/zool_ecs.c):
-# $876 legge settori dal disco (il caricatore nuovo, MFM): lo sostituisce la copia dall'ADF
+# il trackloader (come l'AGA $521C/$54CA): $5910 legge una traccia, $5BBE la scrive
 # 16:9 (game/zool_spec.c): colonne, righe, schermata intera, inizio del disegno degli oggetti, lea del buffer pulito
 # oggetti a 50 al secondo: attesa in cima al ciclo, dopo l'attesa, mezzo passo salvato
 # pulsante Salto: il controllo del su nel salto da terra (zool_salto_a_terra)
 # il nome nei record: attesa della riga 256 e cancellazione (zool_record_aggancio)
 # record: il nome confermato e' nella tabella, si salva su file
 [[widescreen_site]]
-addr = 0x00EE5C
+addr = 0x00EE8E
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x00EDE2
+addr = 0x00EE14
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x00EDF0
+addr = 0x00EE22
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x00FBD4
+addr = 0x00FC06
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x0074BC
+addr = 0x0074EE
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x0074C2
+addr = 0x0074F4
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x007574
+addr = 0x0075A6
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01C878
+addr = 0x01C8AA
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01C8C2
+addr = 0x01C8F4
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01C95A
+addr = 0x01C98C
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01C912
+addr = 0x01C944
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01CF08
+addr = 0x01CF3A
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x00B7D8
+addr = 0x00B80A
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x019C28
+addr = 0x019C5A
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01B054
+addr = 0x01B086
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01B5F8
+addr = 0x01B62A
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x000876
+addr = 0x005910
 kind = "game_hook"
 
-# $8BA2 chiede il disco 1 o 2 (la cifra in $8ABC): il port lo cambia da solo
 [[widescreen_site]]
-addr = 0x008BA2
+addr = 0x005BBE
 kind = "game_hook"
 
-# il jsr automodificato del VBlank a $ACDA: l'aggancio all'ingresso della destinazione dell'immagine
+# $8BD4 chiede il disco 1 o 2 (la cifra in $8AEE): il port lo cambia da solo
 [[widescreen_site]]
-addr = 0x014CC0
+addr = 0x008BD4
+kind = "game_hook"
+
+# il jsr automodificato del VBlank a $AD0C: l'aggancio all'ingresso della destinazione dell'immagine
+[[widescreen_site]]
+addr = 0x014CF2
 kind = "game_hook"
 
 # immediati di addi/subi/cmpi riscritti dal gioco: l'istruzione dopo
 [[widescreen_site]]
-addr = 0x00B63C
+addr = 0x00B66E
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01ADDA
+addr = 0x01AE0C
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01ADE8
+addr = 0x01AE1A
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x01C712
+addr = 0x01C744
 kind = "game_hook"
 
-# gli scorrimenti riscritti del disegno degli oggetti: l'istruzione dopo ($B566, $B614, $B67E)
+# gli scorrimenti riscritti del disegno degli oggetti: l'istruzione dopo ($B598, $B646, $B6B0)
 [[widescreen_site]]
-addr = 0x00B568
-kind = "game_hook"
-
-[[widescreen_site]]
-addr = 0x00B616
+addr = 0x00B59A
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x00B680
+addr = 0x00B648
 kind = "game_hook"
 
-# partita nuova, dopo move.w $6E92,$146A (AGA $6CAE): il mondo dei trucchi
 [[widescreen_site]]
-addr = 0x0073C2
+addr = 0x00B6B2
+kind = "game_hook"
+
+# partita nuova (AGA $6CAE): il mondo dei trucchi
+[[widescreen_site]]
+addr = 0x0073F4
 kind = "game_hook"
 
 # musica ed effetti insieme: inizio partita, titolo, opzioni (AGA $8714, $7CC8, $9DCC)
 [[widescreen_site]]
-addr = 0x008A0E
+addr = 0x008A40
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x008320
+addr = 0x008352
 kind = "game_hook"
 
 [[widescreen_site]]
-addr = 0x009BEE
+addr = 0x009C20
 kind = "game_hook"
 
 [functions]
-# $800 ingresso (il caricatore nuovo), $828/$84C/$876 le sue routine, $1002 il gioco;
-# gestori: privilege violation $6EA2 (AGA $67C4), livello 3 $AC6C (AGA $AE62); $6E94 (AGA $67B6)
-extra = [0x000800, 0x000828, 0x00084C, 0x000876, 0x001002, 0x006E94, 0x006EA2, 0x00AC6C,
-         # le routine che il gioco scrive nell'operando del jsr a $ACDA (dall'AGA)
-         0x014CC0, 0x007EAE, 0x0084AE, 0x008824, 0x00B35A, 0x00E3B2]
+# $1002 il gioco; gestori: privilege violation $6EB8 (AGA $67C4), livello 3 $AC9E (AGA $AE62); $6EAA (AGA $67B6)
+extra = [0x001002, 0x006EAA, 0x006EB8, 0x00AC9E,
+         # le routine che il gioco scrive nell'operando del jsr a $AD0C (dall'AGA)
+         0x014CF2, 0x007EE0, 0x0084E0, 0x008856, 0x00B38C, 0x00E3E4]

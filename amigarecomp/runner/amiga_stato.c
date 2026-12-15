@@ -7,6 +7,7 @@
 #include "amiga_hw.h"
 #include "amiga_menu.h"
 #include "amiga_stato.h"
+#include "amiga_codice.h"
 
 #define FIRMA    "AMIGASTA"
 #define VERSIONE 1u
@@ -49,7 +50,13 @@ typedef struct {
     uint32_t versione, mem, a7, dati;
 } testa_t;
 
-static void nome_file(char *b, size_t n) { snprintf(b, n, "stato_%d.sav", g_amiga_stato_slot); }
+/* stato_<slot>.sav; le versioni aggiunte dopo (amiga_codice.h: ecs, cd32us) col nome nel file, perche' uno stato
+ * dell'una non si carichi nell'altra (stessa memoria e stessa pila: il CD32 europeo e l'americano) */
+static void nome_file(char *b, size_t n) {
+    const char *v = g_amiga_codice ? g_amiga_codice->nome : "";
+    if (!strcmp(v, "ecs") || !strcmp(v, "cd32us")) snprintf(b, n, "stato_%s_%d.sav", v, g_amiga_stato_slot);
+    else snprintf(b, n, "stato_%d.sav", g_amiga_stato_slot);
+}
 
 static void avviso(const char *fmt, int slot) {
     char t[64];

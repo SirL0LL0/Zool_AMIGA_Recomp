@@ -24,9 +24,9 @@
 uint16_t amiga_hw_registro(uint32_t off);
 int zool_ecs(void);
 
-static uint32_t lista(void) { return zool_ecs() ? 0x8862u : 0x8580u; }
+static uint32_t lista(void) { return zool_ecs() ? 0x8894u : 0x8580u; }
 static uint32_t piano(int p) {
-    uint32_t a = (zool_ecs() ? 0x888Cu : 0x85AAu) + 8u * (uint32_t)p;   /* BPLxPTH, poi BPLxPTL a +4 */
+    uint32_t a = (zool_ecs() ? 0x88BEu : 0x85AAu) + 8u * (uint32_t)p;   /* BPLxPTH, poi BPLxPTL a +4 */
     return (uint32_t)m68k_read16(a) << 16 | m68k_read16(a + 4u);
 }
 
