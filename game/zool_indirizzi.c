@@ -13,6 +13,7 @@ static const zool_indirizzi_t s_aga = {
     .mezzo_l_dst = 0x1522, .mezzo_l_src = 0x1526, .mezzo_x_src = 0x152A, .mezzo_y_src = 0x152C,
     .salto_su = 0x10E0,
     .record_attesa = 0xE57C, .record_dopo = 0xE58A, .record_tabella = 0x394A, .record_fatto = 0xE5F6,
+    .frenata = 0x1C1F4, .velocita = 0x1E474, .inerzia_off = 0x9D3C,
 };
 static const zool_indirizzi_t s_ecs = {
     .lista_gioco = 0xC17E, .energia = 0x1EF8E, .vite = 0x22B9A, .tempo = 0x14FE, .mondo = 0x1481, .area = 0x147D,
@@ -28,6 +29,7 @@ static const zool_indirizzi_t s_ecs = {
     .senza_scambio = 1,
     .salto_su = 0x1C80,
     .record_attesa = 0xEE14, .record_dopo = 0xEE22, .record_tabella = 0x403E, .record_fatto = 0xEE8E,
+    .frenata = 0x1C458, .velocita = 0x1EC98, .inerzia_off = 0x9B90,
 };
 static const zool_indirizzi_t s_cd32 = {
     .lista_gioco = 0x2C1A6, .energia = 0x3F3A4, .vite = 0x43560, .tempo = 0x204E4, .mondo = 0x20451, .area = 0x2044D,
@@ -39,6 +41,7 @@ static const zool_indirizzi_t s_cd32 = {
     .mezzo_l_dst = 0x20480, .mezzo_l_src = 0x20484, .mezzo_x_src = 0x20488, .mezzo_y_src = 0x2048A,
     .record_attesa = 0x2E894, .record_dopo = 0x2E8A0,
     .salto_su = 0x204F0,                     /* il pulsante rosso, letto dal salto da terra a $30328 */
+    .frenata = 0x3C972, .velocita = 0x3F0B8, .inerzia_off = 0x2995E,
 };
 
 /* CD32 NTSC (USA): gli stessi del CD europeo, tradotti con tools/mappa_build.py (lo scambio dei buffer dopo l'attesa
@@ -53,6 +56,7 @@ static const zool_indirizzi_t s_cd32us = {
     .mezzo_l_dst = 0x20480, .mezzo_l_src = 0x20484, .mezzo_x_src = 0x20488, .mezzo_y_src = 0x2048A,
     .record_attesa = 0x2E8BC, .record_dopo = 0x2E8C8,
     .salto_su = 0x204F0,                     /* il pulsante rosso, letto dal salto da terra a $30350 */
+    .frenata = 0x3C9AE, .velocita = 0x3F0F4, .inerzia_off = 0x2997A,
 };
 
 const zool_indirizzi_t *zool_ind(void) {

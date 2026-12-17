@@ -206,6 +206,7 @@ struct zool_largo {
     int pf2_riga, pf2_periodo;                          /* lo sfondo a giro (0 = niente dual playfield) */
     uint32_t buf_largo[3];                              /* i buffer in 16:9, se altrove (ECS: oltre 1 MB) */
     uint32_t var_buf[2];                                /* le variabili coi buffer, da spostare cambiando */
+    uint32_t lista_pausa;                               /* CD32: la lista della pausa (Play), gli stessi piani del gioco */
 };
 static const zool_largo_t *LG(void);
 static uint32_t mappa_w(void) { return m68k_read32(LG()->v_w); }           /* tile per colonna */
@@ -321,6 +322,9 @@ static const largo_t LARGO_AGA[] = {
     /* oggetti vivi vicino alla telecamera ($1AB8A): 48 px in piu' per lato */
     { 0x12070, 2, 0xFA, 0x12A }, { 0x12078, 2, 0x1F4, 0x254 }, { 0x12086, 2, 0x64, 0x94 },
     { 0x1208E, 2, 0xC8, 0x128 }, { 0x1AB96, 2, 0x64, 0x94 }, { 0x1ABA4, 2, 0xC8, 0x128 },
+    /* la finestra della piattaforma che sale e scende e di un altro oggetto: 48 px in piu' per lato (senza, in 16:9
+     * la piattaforma nata oltre i 100 pixel a sinistra spariva subito) */
+    { 0x1087A, 2, 0x64, 0x94 }, { 0x10888, 2, 0xC8, 0x128 }, { 0x18056, 2, 0x64, 0x94 }, { 0x18064, 2, 0xC8, 0x128 },
 };
 /* CD32: le stesse costanti (ritrovate con tools/trova_istruzioni.py; i moduli degli oggetti sono gli
  * immediati dei move.w che riempiono $2B7C2/$2B7C6, il ritaglio e' cmp.l #n,D6) */
@@ -339,6 +343,9 @@ static const largo_t LARGO_CD32[] = {
     { 0x2B5DE, 2, 0xB0, 0xE0 }, { 0x2B79E, 4, 0x2C, 0x38 },
     { 0x32C68, 2, 0xFA, 0x12A }, { 0x32C70, 2, 0x1F4, 0x254 }, { 0x32C7E, 2, 0x64, 0x94 },
     { 0x32C86, 2, 0xC8, 0x128 }, { 0x3B30C, 2, 0x64, 0x94 }, { 0x3B31A, 2, 0xC8, 0x128 },
+    /* la finestra della piattaforma che sale e scende e di un altro oggetto: 48 px in piu' per lato (senza, in 16:9
+     * la piattaforma nata oltre i 100 pixel a sinistra spariva subito) */
+    { 0x3158A, 2, 0x64, 0x94 }, { 0x31598, 2, 0xC8, 0x128 }, { 0x38912, 2, 0x64, 0x94 }, { 0x38920, 2, 0xC8, 0x128 },
 };
 
 /* CD32 NTSC (USA): le stesse, tradotte con tools/mappa_build.py */
@@ -357,6 +364,9 @@ static const largo_t LARGO_CD32US[] = {
     { 0x2B618, 2, 0xB0, 0xE0 }, { 0x2B7D8, 4, 0x2C, 0x38 },
     { 0x32CA4, 2, 0xFA, 0x12A }, { 0x32CAC, 2, 0x1F4, 0x254 }, { 0x32CBA, 2, 0x64, 0x94 },
     { 0x32CC2, 2, 0xC8, 0x128 }, { 0x3B348, 2, 0x64, 0x94 }, { 0x3B356, 2, 0xC8, 0x128 },
+    /* la finestra della piattaforma che sale e scende e di un altro oggetto: 48 px in piu' per lato (senza, in 16:9
+     * la piattaforma nata oltre i 100 pixel a sinistra spariva subito) */
+    { 0x315C6, 2, 0x64, 0x94 }, { 0x315D4, 2, 0xC8, 0x128 }, { 0x3894E, 2, 0x64, 0x94 }, { 0x3895C, 2, 0xC8, 0x128 },
 };
 
 static const zool_largo_t LARGO_V_AGA = {
@@ -371,14 +381,14 @@ static const zool_largo_t LARGO_V_CD32 = {
     0x3CF6A, 0x3CFDA, 0x3D09A, 0x3CD98, 0x3CDE0, 0x3CF2A, 0x3CE84, 0x3D472, 0x3D4BC,
     0x4461C, 0x209B4, 0x209B8, 0x42A5A, 0x3CC58, 0x20480, 0x209D0,
     0x20006, { 0x52600, 0x62700, 0x72800 }, { 0x24FC4, 0x25564 }, 0x009F00,
-    0x2B7E4, 0x3C, 80, 40, { 0 }, { 0 },
+    0x2B7E4, 0x3C, 80, 40, { 0 }, { 0 }, 0x2F5E0,
 };
 static const zool_largo_t LARGO_V_CD32US = {
     LARGO_CD32US, (int)(sizeof LARGO_CD32US / sizeof LARGO_CD32US[0]), 0x2C1CE,
     0x3CFA6, 0x3D016, 0x3D0D6, 0x3CDD4, 0x3CE1C, 0x3CF66, 0x3CEC0, 0x3D4AE, 0x3D4F8,
     0x44658, 0x209B4, 0x209B8, 0x42A96, 0x3CC94, 0x20480, 0x209D0,
     0x20006, { 0x52600, 0x62700, 0x72800 }, { 0x24FB0, 0x25550 }, 0x009F00,
-    0x2B81E, 0x3C, 80, 40, { 0 }, { 0 },
+    0x2B81E, 0x3C, 80, 40, { 0 }, { 0 }, 0x2F608,
 };
 /* ECS: lo stesso motore dei tile (+$264 dall'AGA), 4 piani senza dual playfield.  Il giro dell'anello
  * scrive solo la meta' bassa dei puntatori e i buffer da $FC00 byte a $x2700 passerebbero un confine
@@ -406,6 +416,9 @@ static const largo_t LARGO_ECS[] = {
     { 0x1CA6E, 4, 0x72700, 0x120000 },                     /* suba.l #$72700,A0 (i tile nei tre buffer) */
     { 0x113C2, 4, 0x72700, 0x120000 }, { 0xB812, 4, 0x62700, 0x110000 }, { 0xB88A, 4, 0x62700, 0x110000 },
     { 0xB8B6, 4, 0x72700, 0x120000 }, { 0x1C946, 4, 0x72700, 0x120000 }, { 0x1C9C6, 4, 0x72700, 0x120000 },
+    /* la finestra della piattaforma che sale e scende e di un altro oggetto: 48 px in piu' per lato (senza, in 16:9
+     * la piattaforma nata oltre i 100 pixel a sinistra spariva subito) */
+    { 0x10DD6, 2, 0x64, 0x94 }, { 0x10DE4, 2, 0xC8, 0x128 }, { 0x183BA, 2, 0x64, 0x94 }, { 0x183C8, 2, 0xC8, 0x128 },
 };
 static const zool_largo_t LARGO_V_ECS = {
     LARGO_ECS, (int)(sizeof LARGO_ECS / sizeof LARGO_ECS[0]), 0xC17E,
@@ -451,7 +464,9 @@ static void scrivi_tabella(int largo) {
     s_tabella = largo;
 }
 
+static void stato_caricato(void);
 static void controlla_tabella(void) {
+    g_amiga_stato_caricato = stato_caricato;              /* tutte le versioni passano di qui all'avvio */
     const largo_t *T = LG()->largo;
     for (int i = 0; i < LG()->n_largo; i++) {
         uint32_t v = T[i].n == 4 ? m68k_read32(T[i].a) : m68k_read16(T[i].a);
@@ -467,8 +482,10 @@ static void controlla_tabella(void) {
 
 /* le righe larghe: quelle del gioco (lista copper $C334, dalla riga $3C) */
 uint16_t amiga_hw_registro(uint32_t off);
+/* CD32: anche la lista della pausa, che mostra i buffer del gioco coi suoi moduli (larghi in 16:9) */
 static int lista_del_gioco(void) {
-    return ((uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82)) == LG()->lista;
+    uint32_t l = (uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82);
+    return l == LG()->lista || (LG()->lista_pausa && l == LG()->lista_pausa);
 }
 static int riga_del_gioco(int riga) { return s_tabella && riga >= LG()->riga_gioco && lista_del_gioco(); }
 
@@ -607,8 +624,26 @@ int zool_in_gioco(void);
 static int s_zool_aria;
 
 /* a ogni quadro di gioco (dopo_il_quadro) */
+static int s_aria_da_parete;           /* Zool e' in aria dopo un salto da una parete */
 static void stato_zool(void) {
-    s_zool_aria = m68k_read8(zool_ind()->aria) != 0;
+    static int parete_prima;
+    int aria = m68k_read8(zool_ind()->aria) != 0, parete = m68k_read8(zool_ind()->parete) != 0;
+    if (aria && !s_zool_aria) s_aria_da_parete = parete_prima;
+    if (!aria) s_aria_da_parete = 0;
+    s_zool_aria = aria;
+    parete_prima = parete;
+}
+
+/* Niente inerzia (con l'opzione INERTIA OFF del gioco): l'originale toglie solo l'accelerazione, ma lasciando la
+ * croce Zool frena piano ($7000 a passo, $1000 sul ghiaccio) e scivola.  All'ingresso della frenata (AGA $1C1F4, ECS
+ * $1C458, CD32 $3C972, US $3C9AE: nessuna direzione premuta) la velocita' va a 0: la frenata la trova a zero e la
+ * azzera subito (come in Zool 2).  Non in volo dopo un salto da una parete (tiene la spinta) e non nel bonus. */
+int zool_frenata_aggancio(uint32_t pc) {
+    const zool_indirizzi_t *ind = zool_ind();
+    if (!ind->frenata || pc != ind->frenata || !m68k_read8(ind->inerzia_off)) return 0;
+    if ((s_zool_aria && s_aria_da_parete) || m68k_read8(ind->mondo) == 6) return 0;
+    m68k_write32(ind->velocita, 0);
+    return 0;
 }
 
 static int zool_parete(void) { return m68k_read8(zool_ind()->parete) != 0; }
@@ -810,13 +845,17 @@ static void prima_del_disegno(void) {
  * righe larghe del primo piano.  Dopo il disegno, nelle righe della barra (margini neri, motivo viola ai due
  * bordi) i 48 pixel per lato si riempiono ripetendo le 8 colonne di solo motivo del bordo (passo 8, lo stesso
  * del motivo, allineato: continua senza stacchi). */
+static int s_barra_pausa;                               /* CD32 in pausa: la barra scurita, blu */
 static int viola(uint32_t c) {
+    if (s_barra_pausa) return c == 0xFF000000u || c == 0xFF000011u || c == 0xFF000044u || c == 0xFF000077u;
     return c == 0xFF660099u || c == 0xFF7700FFu || c == 0xFF440055u || c == 0xFF8800CCu;
 }
 
 static void barra_larga(void) {
     int L = g_amiga_largo;
     if (!s_tabella || L <= 0 || L % 8) return;
+    s_barra_pausa = LG()->lista_pausa &&
+                    ((uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82)) == LG()->lista_pausa;
     uint32_t *fb = (uint32_t *)amiga_hw_framebuffer();
     for (int y = 0; y < 40; y++) {
         uint32_t *r = fb + (size_t)y * AMIGA_LARGHEZZA;
@@ -840,7 +879,21 @@ static void dopo_il_disegno(void) {
 /* per game/zool_cd32.c: gli agganci degli oggetti a 50 (attesa del VBlank, scambio, inizio del disegno) */
 void zool_oggetti_aggancio(int quale) {
     if (quale == 0) {                                     /* il ciclo aspetta: anche il punto dei savestate */
-        if (amiga_stato_in_attesa()) amiga_stato_esegui();
+        if (amiga_stato_in_attesa()) {
+            amiga_stato_esegui();
+            /* ZOOL_STATO_INTERPRETA=1 (prove): dopo il caricamento tutto con Musashi da qui, per vedere se una
+             * differenza e' del C tradotto */
+            if (getenv("ZOOL_STATO_INTERPRETA")) {
+                extern int g_zool_interprete_puro;
+                extern void (*g_amiga_esegui)(uint32_t pc);
+                void zool_interpreta_fino_al_ritorno(uint32_t pc);
+                g_zool_interprete_puro = 1;
+                g_amiga_esegui = zool_interpreta_fino_al_ritorno;
+                g_amiga_prima_del_disegno = NULL;
+                g_amiga_dopo_il_disegno = NULL;
+                zool_interpreta_fino_al_ritorno(zool_ind()->attesa);
+            }
+        }
         s_aspetta_scambio = 1;
     } else if (quale == 1) s_aspetta_scambio = 0;
     else if (!s_dentro) registra_oggetti();
@@ -979,6 +1032,7 @@ static void record_salva(void) {
 }
 
 static int prima_istruzione(uint32_t pc) {
+    zool_frenata_aggancio(pc);                            /* niente inerzia (tutte le versioni) */
     if (zool_ecs()) return zool_ecs_istruzione(pc);
     if (zool_cd32()) return zool_cd32_istruzione(pc);
     if (agganci_largo(pc)) return 1;
@@ -1036,6 +1090,15 @@ static void stato_gioco(amiga_stato_t *st) {
     if (brano) avvia_brano(brano);
 }
 static int stato_possibile(void) { return zool_in_gioco(); }
+/* dopo il caricamento di uno stato (tutte le versioni): le costanti del formato in uso, anche quelle aggiunte alla
+ * tabella del 16:9 dopo che lo stato e' stato salvato (la finestra della piattaforma che sale e scende) */
+static void stato_caricato(void) {
+    if (zool_cd32()) { void zool_cd32_stato_caricato(void); zool_cd32_stato_caricato(); }
+    if (!g_amiga_formato_possibile) return;
+    int gioco = lista_del_gioco();                      /* fuori dalla schermata di gioco (bonus, pausa...) sempre stretta */
+    if (!gioco) s_in_gioco = 0;
+    scrivi_tabella(gioco && s_tabella);
+}
 
 /* ------------------------------------------------------------ codice non tradotto */
 

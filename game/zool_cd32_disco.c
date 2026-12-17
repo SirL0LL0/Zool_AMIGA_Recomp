@@ -163,6 +163,22 @@ int zool_cd32_cerca(const char *nome) {
     return -1;
 }
 uint32_t zool_cd32_lunghezza(int i) { return i >= 0 && i < s_n_voci ? s_voci[i].lun : 0; }
+/* il primo settore (da 2048 byte, dall'inizio della traccia dati) del file i */
+uint32_t zool_cd32_settore_file(int i) { return i >= 0 && i < s_n_voci ? s_voci[i].lba : 0; }
+
+/* n byte della traccia dati dalla posizione pos (cd.device CMD_READ): quanti letti */
+uint32_t zool_cd32_leggi_cd(uint32_t pos, uint8_t *b, uint32_t n) {
+    uint8_t s[SETTORE];
+    uint32_t fatto = 0;
+    while (fatto < n) {
+        uint32_t p = pos + fatto, o = p % SETTORE;
+        if (!settore(p / SETTORE, s)) break;
+        uint32_t k = SETTORE - o < n - fatto ? SETTORE - o : n - fatto;
+        memcpy(b + fatto, s + o, k);
+        fatto += k;
+    }
+    return fatto;
+}
 
 /* n byte del file i dalla posizione pos in b: quanti letti */
 uint32_t zool_cd32_leggi(int i, uint32_t pos, uint8_t *b, uint32_t n) {

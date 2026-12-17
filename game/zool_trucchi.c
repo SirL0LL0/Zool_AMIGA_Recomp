@@ -22,6 +22,7 @@
 static int s_energia, s_vite, s_tempo, s_mondo;     /* s_mondo: 0 = il primo (normale) */
 static int s_salta;                                   /* richiesta dal menu: area finita */
 static uint16_t s_tempo_fisso;
+static int s_inerzia_off;                             /* l'opzione INERTIA del gioco, ricordata fra una partita e l'altra */
 
 extern int g_zool_oggetti_50;                /* game/zool_spec.c */
 
@@ -37,6 +38,7 @@ static void leggi(void) {
         else if (sscanf(r, "tempo=%d", &v) == 1) s_tempo = v != 0;
         else if (sscanf(r, "mondo=%d", &v) == 1) s_mondo = v >= 0 && v < N_MONDI ? v : 0;
         else if (sscanf(r, "oggetti50=%d", &v) == 1) g_zool_oggetti_50 = v != 0;
+        else if (sscanf(r, "inerzia_off=%d", &v) == 1) s_inerzia_off = v != 0;
     }
     fclose(f);
 }
@@ -44,8 +46,8 @@ static void leggi(void) {
 static void scrivi(void) {
     FILE *f = fopen("trucchi.ini", "w");
     if (!f) return;
-    fprintf(f, "energia=%d\nvite=%d\ntempo=%d\nmondo=%d\noggetti50=%d\n", s_energia, s_vite, s_tempo, s_mondo,
-            g_zool_oggetti_50);
+    fprintf(f, "energia=%d\nvite=%d\ntempo=%d\nmondo=%d\noggetti50=%d\ninerzia_off=%d\n", s_energia, s_vite, s_tempo,
+            s_mondo, g_zool_oggetti_50, s_inerzia_off);
     fclose(f);
 }
 
@@ -54,6 +56,12 @@ static void scrivi(void) {
 /* a fine quadro, nello schermo di gioco (in_gioco dal motore del 16:9, game/zool_spec.c) */
 extern uint64_t g_os_quadri;
 void zool_trucchi_quadro(int in_gioco) {
+    /* INERTIA nelle opzioni del gioco: si ricorda in trucchi.ini (il gioco la rimetteva ON a ogni avvio) */
+    {
+        uint32_t a = zool_ind()->inerzia_off;
+        int off = a && m68k_read8(a) != 0;
+        if (a && off != s_inerzia_off && !getenv("ZOOL_SENZA_TRUCCHI")) { s_inerzia_off = off; scrivi(); }
+    }
     /* ZOOL_SALTA=q1,q2...: "Salta all'area successiva" a quei quadri (prove senza finestra) */
     const char *e = getenv("ZOOL_SALTA");
     for (const char *c = e; c && *c; c += strcspn(c, ",") + (c[strcspn(c, ",")] ? 1 : 0))
@@ -72,6 +80,13 @@ void zool_trucchi_quadro(int in_gioco) {
 
 /* l'aggancio a $6CAE (partita nuova: il mondo appena preso da $67B4) */
 void zool_trucchi_titolo(void) {
+    /* ZOOL_MONDO=n[.a] (prove): la partita parte dal mondo n (0-5, 6 = il livello bonus), area a (0-2) */
+    if (getenv("ZOOL_MONDO")) {
+        const char *e = getenv("ZOOL_MONDO"), *punto = strchr(e, '.');
+        m68k_write8(zool_ind()->mondo, (uint8_t)atoi(e));
+        m68k_write8(zool_ind()->area, (uint8_t)(punto ? atoi(punto + 1) : 0));
+        return;
+    }
     if (!s_mondo) return;
     m68k_write8(zool_ind()->mondo, (uint8_t)s_mondo);
     m68k_write8(zool_ind()->area, 0);
@@ -110,6 +125,8 @@ static const amiga_voce_menu_t s_voci[] = {
 
 void zool_trucchi_avvia(void) {
     leggi();
+    if (getenv("ZOOL_INERZIA_OFF")) s_inerzia_off = atoi(getenv("ZOOL_INERZIA_OFF")) != 0;   /* prove */
+    if (zool_ind()->inerzia_off) m68k_write8(zool_ind()->inerzia_off, (uint8_t)(s_inerzia_off ? 1 : 0));
     amiga_menu_registra(0, s_voci, (int)(sizeof s_voci / sizeof s_voci[0]));
 }
 

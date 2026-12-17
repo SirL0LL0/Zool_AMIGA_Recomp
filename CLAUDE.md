@@ -361,3 +361,60 @@ l'intro CDXL 4,8 quadri a fotogramma.  In PAL il gioco mostra "not compatible wi
 Il .cue a un solo .bin: zool_cd32_disco.c legge INDEX 00/01 (s_inizio/s_fine di ogni traccia), cd_mixa suona da li'.
 Savestate: stato_ecs_<n>.sav e stato_cd32us_<n>.sav (AGA e CD32 europeo: stato_<n>.sav come prima).
 Prove: ECS dall'IPF con fuoco a 600, 1000, 1400, 1800 (partita ~2100); CD32 USA fuoco a 400, 800, 1300, 1900, 2050.
+**Forma del pixel in NTSC (15/12)**: amiga_imposta_ntsc porta la forma PAL a NTSC (s_imp.aspetto, s_aspetto_auto: nel file resta
+PAL finche' il giocatore non sceglie dal menu "Pixel"); prima amiga_video_gl_par la forzava e il menu non cambiava niente.
+Diagnostica: ZOOL_STATO_INTERPRETA=1 = dopo il caricamento di uno stato (R:quadro) tutto con Musashi (per separare un errore
+del C tradotto da uno stato gia' rovinato).  ZOOL_DEBUG_MISS=1: pila e registri a ogni miss.
+**Piattaforma che sale e scende (15/12)**: nel CD32 (PAL e NTSC) in 16:9 non c'era.  Il suo codice (AGA $10878, ECS $10DD4,
+CD32 $31588, US $315C4; uguale per un altro oggetto a AGA $18054, ECS $183B8, CD32 $38910, US $3894C) la cancella se e' piu' di
+100 pixel a sinistra o 420 a destra della telecamera (addi.w #$64,D1 ... subi.w #$C8,D1): col nostro aggancio della nascita a
+sinistra in 16:9 (-W, v1.2) nasceva a ~128 pixel e spariva nello stesso quadro.  Ora quei quattro immediati sono negli
+immediati_<v>.txt e nelle tabelle LARGO (+48 per lato in 16:9) di tutte le versioni.  Trovato con ZOOL_OSSERVA sulla cella della
+mappa (bit 7 = nato).  Dopo il caricamento di uno stato g_amiga_stato_caricato (runner) -> stato_caricato riscrive la tabella del
+formato in uso (per ECS e CD32 le variabili di zool_spec non sono nello stato).
+**Launcher, versione che tornava ECS (15/12)**: recomp-ui (fork) lm_disc_index_for_path riconosceva il disco scelto dal nome
+senza cartella: i tre floppy si chiamano tutti Zool_Disk1.ipf.  Ora prima il percorso esatto.  Da committare nel fork.
+**CD32, animazioni fra i mondi (16/12)**: finito un mondo ($2D0CE EU / $2D0F6 US: mondo 7, area 0) il gioco suona un'animazione
+dalla tabella $130000 (voci da 12 byte: nome, fotogrammi, byte per fotogramma; per mondo spin, test1, zol2a, zol2c, zol2d, zol2f;
+poi intro, end a $2D12C, dead a $2CF7C) con la routine $1300E6 (anche US): dos Lock del file, fl_Key (lock*4+4) = primo settore,
+*2048 = io_Offset; cd.device CMD_READ (2) fotogramma per fotogramma in $13051C, decompresso ($241BA) in $13859C/$14411C,
+lista copper $1303B0.  Prima Lock restituiva l'handle (1-16) e CMD_READ era ignorato: niente animazione e la decompressione di
+dati a caso (probabile causa dello schermo nero nel bonus dopo un mondo).  Ora Lock = BPTR a una FileLock vera a S_LOCK $9C00
+(handle_di per UnLock/Examine), CMD_READ legge dalla traccia dati (zool_cd32_leggi_cd, zool_cd32_settore_file).
+Prove: ZOOL_PROVA_ANIM=quadro:voce (la suona al primo punto sicuro del ciclo da quel quadro), ZOOL_MONDO=n[.a] (partenza dal
+mondo n, area a; 6 = la caverna con la navicella, 7 = il deserto).  La pausa del CD32 (Play) = lista $2F5E0 EU / $2F608 US.
+Dopo il caricamento di uno stato fuori dalla lista del gioco la tabella del 16:9 resta stretta (stato_caricato).
+**Niente inerzia (16/12, come Zool 2)**: l'opzione INERTIA del gioco (GAME SETTINGS, flag AGA $9D3C, ECS $9B90, CD32 $2995E,
+US $2997A; non 0 = OFF) toglie solo l'accelerazione ($1C0C8: velocita' subito a +-5).  Lasciando la croce ($10E2/$10E3 sx/dx,
+ECS $1C82, CD32 $204EC) Zool frenava piano: frenata AGA $1C1F4 (ECS $1C458, CD32 $3C972, US $3C9AE), $7000 a passo ($1000 sul
+ghiaccio $1E66D), velocita' long 16.16 AGA $1E474 (ECS $1EC98, CD32 $3F0B8, US $3F0F4).  Con INERTIA OFF zool_frenata_aggancio
+(zool_spec.c, frenata/velocita/inerzia_off in zool_indirizzi) azzera la velocita' all'ingresso della frenata: si ferma subito
+(misurato: 10 quadri -> 0).  Non in volo dopo un salto da una parete (s_aria_da_parete in stato_zool) ne' nel bonus.  La scelta si
+ricorda in trucchi.ini (inerzia_off, scritta nel flag a zool_trucchi_avvia); prove ZOOL_INERZIA_OFF=1.
+**CD32, durata delle letture**: CMD_READ fa passare i quadri che servono al lettore 2x (307.200 byte/s): spin.bin dura 280 quadri
+PAL (prima ~2 s).  ZOOL_CD_ISTANTANEO=1 per le prove.
+**CD32 PAL, livello bonus nero (16/12)**: si entra nel bonus da un oggetto (sequenza segreta, $34EAA -> $34EF8: mondo 6 area 2,
+jmp $25D86 che rimette A7 a $20444 con lea).  Se l'oggetto non era ancora tradotto (interpretato da zool_musashi.c, chiamato da
+$2630C con A7 = $20440) l'interprete prendeva la pila caricata 4 byte sopra l'ingresso per un ritorno e abbandonava la partenza
+del livello dopo $2D8FC: lista copper nera $2C6F2, VBlank $3538C, conto alla rovescia $3F0E4 a 0, il gioco andava avanti al buio.
+Ora lea/movea.l su A7 non contano mai come ritorno.  Un salvataggio fatto in quello stato resta rotto.  Prove: ZOOL_PROVA_BONUS=
+quadro[:cicli] (ingresso con un oggetto finto), ZOOL_PROVA_BONUS_PILA=1 (con l'interprete: riproduceva il nero).  Il runner ora
+isola anche g_split_sp_popped durante un gestore di interrupt (AMIGA_LOG_SPLIT=1 lo stampa se un gestore lo trova o lo lascia).
+**Forma del pixel per versione (16/12)**: PAL e NTSC = "il video della versione avviata" (amiga_imposta_ntsc, in tutte e due le
+direzioni); nel file si salva sempre PAL, i pixel quadrati restano quadrati.
+**CD32, pausa in 16:9 (16/12)**: la pausa (Play) ha la sua lista copper (EU $2F5E0, US $2F608) coi moduli larghi del gioco: il
+runner la disegnava stretta (spazzatura) e la tabella tornava stretta.  Ora lista_del_gioco() vale anche per lista_pausa
+(zool_largo_t) e barra_larga riconosce la barra scurita.  AGA ed ECS: la pausa e' il tasto P dell'Amiga ($19), niente spazzatura.
+**NTSC a schermo pieno (16/12)**: il CD americano lascia la finestra video PAL (DIWSTOP $2C, riga 300) ma il quadro NTSC finisce
+alla 262: amiga_hw.c limita l'altezza visibile a fine quadro (218 righe), la finestra e' alta righe_finestra(), AMIGA_PAR_NTSC
+= 4/3*218/320 (le 218 righe riempiono il 4:3, come le 256 del PAL; in 16:9 1,735).  L'intro CDXL e' centrata su 218.
+Prove: AMIGA_LOG_RIGHE=quadro (righe, colonne e forma del pixel).
+**CD32, fruscio dopo il cambio di area (17/12)**: la zona ($209F4) = $C0000+$24B7E ($1416C byte) serve al gioco per la mappa
+compressa (mapcN.mgl), per alcuni campioni del mondo (mondo della musica: stab, restartm, spring1, exp2, exp3, spark) e per la
+copia dello stato nel bonus ($3A9BC, $282E6/$2830C).  Al cambio di area il gioco rilegge solo la mappa, sopra i campioni: quegli
+effetti suonavano dati compressi (probabilmente anche sul CD32 vero).  zool_cd32.c (zona_quadro): entrati in partita dopo un .sam
+letto nella zona la si fotografa, a ogni rientro in partita fuori dal bonus (mondo 6) la si rimette; dopo il caricamento di uno
+stato la foto e' la memoria dello stato (un salvataggio gia' rovinato resta tale fino al mondo dopo).  Effetti del CD32: LEN
+sempre $F000, il canale lo spegne il VBlank ($2CC06 EU) dopo i quadri della tabella $44400 (LC, PER, VOL, quadri; suono = D0*10,
+routine $2C9C4).  Prove: AMIGA_AUDIO_LOG=file con AMIGA_AUDIO_LOG_REG=1 (scritture e spegnimenti), ZOOL_SENZA_CD=1 (solo Paula),
+ZOOL_LOG_OS stampa anche le Read (indirizzo, byte).  Area finita: EU $423D8, US $42414.

@@ -19,6 +19,7 @@
 #include "amiga_hw.h"
 #include "amiga_codice.h"
 #include "amiga_ingressi.h"
+#include "zool_indirizzi.h"
 
 int zool_cd32_apri(const char *file);
 int zool_cd32_cerca(const char *nome);
@@ -50,6 +51,8 @@ int zool_cd32(void) { return g_amiga_codice && (!strcmp(g_amiga_codice->nome, "c
  * EU() riporta all'europeo il PC di un aggancio americano. */
 static const uint32_t s_us[][2] = {
     { 0x2ABD6, 0x2ABE0 }, { 0x2ABDA, 0x2ABE4 }, { 0x3538C, 0x353C8 },          /* jsr del VBlank: operando, ritorno, rts */
+    { 0x34EAA, 0x34EE6 }, { 0x34FB2, 0x34FEE }, { 0x445DD, 0x44619 },          /* prove: l'oggetto del bonus */
+    { 0x445F2, 0x4462E }, { 0x26312, 0x26316 },
     { 0x30328, 0x30350 }, { 0x300EE, 0x30116 },                                /* salto da terra e dalla parete */
     { 0x30692, 0x306CE }, { 0x3066A, 0x306A6 }, { 0x42A5A, 0x42A96 },          /* nemici a destra e a sinistra, W */
     { 0x25D7C, 0x25D68 }, { 0x25F48, 0x25F34 }, { 0x25F4E, 0x25F3A },          /* partita nuova, attesa, scambio */
@@ -73,7 +76,54 @@ static uint32_t s_heap = S_HEAP;
 static struct { uint32_t codice, dati; } s_vblank[8];
 static int s_n_vblank;
 #define MAX_FILE 16
-static struct { int voce; uint32_t pos; } s_file[MAX_FILE];   /* gli handle di dos: indice + 1 */
+static struct { int voce; uint32_t pos; int sam; } s_file[MAX_FILE];   /* gli handle di dos: indice + 1; sam = un .sam */
+
+/* La zona a ($209F4) = $C0000 + $24B7E, $1416C byte, il gioco la usa per tre cose: ci legge la mappa compressa
+ * (mapcN.mgl) e la decomprime, poi ci carica alcuni campioni del mondo (mondo della musica: stab, restartm, spring1,
+ * exp2, exp3, spark), e entrando nel bonus ci copia lo stato ($3A9BC, rimesso all'uscita).  Ma al cambio di area
+ * rilegge solo la mappa, sopra i campioni: per il resto del mondo quegli effetti suonavano dati compressi (un
+ * fruscio).  Qui: entrati in partita dopo il caricamento dei campioni la zona si fotografa; a ogni rientro in partita
+ * (non nel bonus, dove c'e' la copia dello stato) si rimette com'era. */
+#define ZONA_CAMPIONI_PUNT 0x209F4u
+#define ZONA_CAMPIONI_LUN  0x1416Cu
+static uint8_t s_zona_foto[ZONA_CAMPIONI_LUN];
+static uint32_t s_zona_ind;                          /* dove sta la zona fotografata (0 = nessuna foto) */
+static int s_zona_nuovi, s_zona_era_gioco;
+static int zona_in_gioco(void) {
+    int zool_in_gioco(void);
+    return zool_in_gioco() && m68k_read8(zool_ind()->mondo) != 6;
+}
+static void zona_fotografa(void) {
+    uint32_t a = m68k_read32(ZONA_CAMPIONI_PUNT) & 0xFFFFFFu;
+    if (a + ZONA_CAMPIONI_LUN > g_amiga_mem_size) { s_zona_ind = 0; return; }
+    memcpy(s_zona_foto, g_amiga_mem + a, ZONA_CAMPIONI_LUN);
+    s_zona_ind = a;
+}
+static void zona_quadro(void) {
+    int gioco = zona_in_gioco();
+    if (gioco && !s_zona_era_gioco) {
+        if (s_zona_nuovi) { s_zona_nuovi = 0; zona_fotografa(); }
+        else if (s_zona_ind && s_zona_ind == (m68k_read32(ZONA_CAMPIONI_PUNT) & 0xFFFFFFu) &&
+                 memcmp(g_amiga_mem + s_zona_ind, s_zona_foto, ZONA_CAMPIONI_LUN)) {
+            memcpy(g_amiga_mem + s_zona_ind, s_zona_foto, ZONA_CAMPIONI_LUN);
+            if (s_log > 0) fprintf(stderr, "[cd32 os] campioni rimessi a $%06X\n", s_zona_ind);
+        }
+    }
+    s_zona_era_gioco = gioco;
+}
+/* dopo il caricamento di uno stato: la zona com'e' nel salvataggio */
+void zool_cd32_stato_caricato(void) {
+    s_zona_nuovi = 0;
+    s_zona_era_gioco = zona_in_gioco();
+    if (s_zona_era_gioco) zona_fotografa(); else s_zona_ind = 0;
+}
+/* Lock restituisce un BPTR a una FileLock vera (le animazioni fra i mondi, $1300E6, ci leggono fl_Key = il primo
+ * settore del file e poi lo leggono col cd.device): S_LOCK + (handle - 1) * 20 */
+#define S_LOCK 0x9C00u
+static uint32_t handle_di(uint32_t v) {                  /* da un BPTR di lock (o un handle di Open) all'handle */
+    if (v >= (S_LOCK >> 2) && v < ((S_LOCK + MAX_FILE * 20u) >> 2)) return (v - (S_LOCK >> 2)) / 5u + 1u;
+    return v;
+}
 
 static void registra(const char *lib, uint32_t lvo, const char *cosa) {
     if (s_log < 0) s_log = getenv("ZOOL_LOG_OS") != NULL;
@@ -146,7 +196,7 @@ static void cd_ferma(void) {
 #define XL_RIGA      40              /* byte di una riga dei piani (320 pixel) */
 #define XL_PIANO     (XL_RIGA * 256)
 #define XL_X         ((320 - XL_LARGO) / 2 / 8)           /* byte: 48 pixel */
-#define XL_Y         ((256 - XL_ALTO) / 2)
+#define XL_Y         (((g_amiga_ntsc ? (int)AMIGA_RIGHE_QUADRO - 0x2C : 256) - XL_ALTO) / 2)   /* NTSC: 218 righe */
 static int8_t s_xl_audio[16384];
 static unsigned s_xl_letto, s_xl_scritto;  /* la coda dell'audio (indici in campioni) */
 static double s_xl_frazione;
@@ -233,7 +283,9 @@ static void intro_cdxl(void) {
 /* nel mixer (48 kHz stereo, lo stesso thread del gioco): la traccia ricampionata, sopra Paula */
 static void cd_mixa(int16_t *buf, int n, int volume) {
     xl_mixa(buf, n, volume);
-    if (!s_cd_file || s_cd_pausa) return;
+    static int senza_cd = -1;                             /* prove: ZOOL_SENZA_CD=1 solo Paula */
+    if (senza_cd < 0) senza_cd = getenv("ZOOL_SENZA_CD") != NULL;
+    if (!s_cd_file || s_cd_pausa || senza_cd) return;
     const double passo = 44100.0 / 48000.0;
     int16_t blocco[2 * 2048 + 4];
     for (int k = 0; k < n;) {
@@ -278,6 +330,25 @@ static void cd_comando(uint32_t io) {
         if (cd_apri_traccia((int)ofs)) s_cd_io = io;
     } else if (cmd == CD_PAUSE) {
         s_cd_pausa = len != 0;
+    } else if (cmd == 2) {                                 /* CMD_READ: io_Length byte dalla posizione io_Offset del CD */
+        uint32_t dati = m68k_read32(io + 0x28u);
+        uint32_t zool_cd32_leggi_cd(uint32_t pos, uint8_t *b, uint32_t n);
+        uint8_t *b = malloc(len ? len : 1);
+        uint32_t letti = b ? zool_cd32_leggi_cd(ofs, b, len) : 0;
+        for (uint32_t i = 0; i < letti; i++) m68k_write8(dati + i, b[i]);
+        free(b);
+        /* il lettore del CD32 (doppia velocita', 307.200 byte al secondo): la lettura dura quanto la' (le animazioni fra i
+         * mondi si leggono un fotogramma alla volta: con la lettura istantanea andavano velocissime) */
+        {
+            static uint32_t debito;
+            uint32_t per_quadro = 307200u / (g_amiga_ntsc ? 60u : 50u);
+            debito += letti;
+            while (debito >= per_quadro && !getenv("ZOOL_CD_ISTANTANEO")) { amiga_glue_salta_al_quadro(); debito -= per_quadro; }
+        }
+        m68k_write32(io + 0x20u, letti);                   /* io_Actual */
+        m68k_write8(io + 0x1Fu, letti == len ? 0 : (uint8_t)-1);   /* io_Error */
+        if (s_log < 0) s_log = getenv("ZOOL_LOG_OS") != NULL;
+        if (s_log) fprintf(stderr, "[cd32 os] cd.device CMD_READ %u byte da %u -> $%X\n", len, ofs, dati);
     } else {
         if (s_log < 0) s_log = getenv("ZOOL_LOG_OS") != NULL;
         if (s_log) fprintf(stderr, "[cd32 os] cd.device comando %u len %u data $%X offset %u\n", cmd, len,
@@ -416,14 +487,25 @@ static void dos(uint32_t lvo) {
         leggi_stringa(g_cpu.D[1], nome, sizeof nome);
         int v = zool_cd32_cerca(nome), h = 0;
         for (int i = 0; i < MAX_FILE && v >= 0; i++)
-            if (!s_file[i].voce) { s_file[i].voce = v + 1; s_file[i].pos = 0; h = i + 1; break; }
+            if (!s_file[i].voce) { s_file[i].voce = v + 1; s_file[i].pos = 0; s_file[i].sam = strstr(nome, ".sam") != NULL; h = i + 1; break; }
         if (s_log < 0) s_log = getenv("ZOOL_LOG_OS") != NULL;
         if (s_log || v < 0) fprintf(stderr, "[cd32 os] %s(\"%s\") -> %d\n", lvo == 0x1E ? "Open" : "Lock", nome, h);
+        if (lvo == 0x54 && h) {                           /* Lock: la FileLock (fl_Link, fl_Key, fl_Access, fl_Task, fl_Volume) */
+            uint32_t l = S_LOCK + (uint32_t)(h - 1) * 20u;
+            uint32_t zool_cd32_settore_file(int i);
+            m68k_write32(l, 0);
+            m68k_write32(l + 4u, zool_cd32_settore_file(v));
+            m68k_write32(l + 8u, 0xFFFFFFFEu);
+            m68k_write32(l + 12u, 0);
+            m68k_write32(l + 16u, 0);
+            risultato(l >> 2);
+            return;
+        }
         risultato((uint32_t)h);
         return;
     }
     case 0x24: case 0x5A: {                               /* Close(D1) / UnLock(D1) */
-        uint32_t h = g_cpu.D[1];
+        uint32_t h = handle_di(g_cpu.D[1]);
         if (h >= 1 && h <= MAX_FILE) s_file[h - 1].voce = 0;
         risultato(1);
         return;
@@ -435,6 +517,9 @@ static void dos(uint32_t lvo) {
         uint32_t letti = zool_cd32_leggi(s_file[h - 1].voce - 1, s_file[h - 1].pos, t, n);
         for (uint32_t i = 0; i < letti; i++) m68k_write8(b + i, t[i]);
         free(t);
+        if (s_log > 0) fprintf(stderr, "[cd32 os] Read(%u, $%06X, %u) da %u -> %u\n", h, b, n, s_file[h - 1].pos, letti);
+        {   uint32_t z = m68k_read32(ZONA_CAMPIONI_PUNT) & 0xFFFFFFu;
+            if (s_file[h - 1].sam && b >= z && b < z + ZONA_CAMPIONI_LUN) s_zona_nuovi = 1; }
         s_file[h - 1].pos += letti;
         risultato(letti);
         return;
@@ -449,7 +534,7 @@ static void dos(uint32_t lvo) {
         return;
     }
     case 0x66: {                                          /* Examine(D1 lock, D2 fib) */
-        uint32_t h = g_cpu.D[1], fib = g_cpu.D[2];
+        uint32_t h = handle_di(g_cpu.D[1]), fib = g_cpu.D[2];
         if (h < 1 || h > MAX_FILE || !s_file[h - 1].voce) { risultato(0); return; }
         m68k_write32(fib + 0x7Cu, zool_cd32_lunghezza(s_file[h - 1].voce - 1));   /* fib_Size */
         m68k_write32(fib + 0x04u, 0xFFFFFFFDu);           /* fib_DirEntryType: file */
@@ -607,7 +692,45 @@ int zool_cd32_istruzione(uint32_t pc_vero) {
     case 0x025D7Cu: { void zool_trucchi_titolo(void); zool_trucchi_titolo(); return 0; }   /* partita nuova (AGA $6CAE) */
     /* oggetti a 50 al secondo e savestate (game/zool_spec.c): l'attesa del VBlank nel ciclo (AGA $6DB0), lo
      * scambio dei buffer ($6DB6), l'inizio del disegno degli oggetti ($BA1C) */
-    case 0x025F48u: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(0); return 0; }
+    case 0x025F48u: {
+        /* ZOOL_PROVA_ANIM=quadro:voce (prove): a quel quadro l'animazione fra i mondi della voce (0 spin, 1 test1,
+         * 2 zol2a, 3 zol2c, 4 zol2d, 5 zol2f, 7 intro, 8 end, 9 dead) con la routine del gioco $1300E6 */
+        const char *pa = getenv("ZOOL_PROVA_ANIM");
+        extern uint64_t g_os_quadri;
+        static int fatta;
+        if (pa && !fatta && g_os_quadri >= (uint64_t)atol(pa)) {
+            fatta = 1;
+            const char *dp = strchr(pa, ':');
+            uint32_t d[8], a[8];
+            memcpy(d, g_cpu.D, sizeof d); memcpy(a, g_cpu.A, sizeof a);
+            g_cpu.A[0] = 0x130000u + 12u * (uint32_t)(dp ? atoi(dp + 1) : 0);
+            call_by_address(0x1300E6u);
+            memcpy(g_cpu.D, d, sizeof d); memcpy(g_cpu.A, a, sizeof a);
+        }
+        /* ZOOL_PROVA_BONUS=quadro[:cicli] (prove): a quel quadro l'ingresso nel livello bonus dell'oggetto della
+         * sequenza segreta ($34EAA, poi $34EF8: jmp $25D86), con un oggetto finto.  ZOOL_PROVA_BONUS_PILA=n: con
+         * l'interprete e n ritorni finti sulla pila, come un oggetto non ancora tradotto chiamato da $2630C */
+        const char *pb = getenv("ZOOL_PROVA_BONUS");
+        static int bonus_fatto;
+        if (pb && !bonus_fatto && g_os_quadri >= (uint64_t)atol(pb)) {
+            bonus_fatto = 1;
+            m68k_write8(A(0x34FB2u), 0);
+            m68k_write8(0x1FFE80u, 0xFF);                      /* sequenza finita */
+            m68k_write32(0x1FFE00u + 0x2Au, A(0x445F2u));
+            m68k_write32(0x1FFE00u + 0x2Eu, 0x1FFE80u);
+            m68k_write8(A(0x445DDu), 0);
+            g_cpu.A[6] = 0x1FFE00u;
+            const char *fase = strchr(pb, ':');
+            if (fase) { extern uint32_t g_cycle_accumulator; g_cycle_accumulator += (uint32_t)atol(fase + 1); }
+            const char *pila = getenv("ZOOL_PROVA_BONUS_PILA");
+            if (pila) {
+                void zool_interpreta_fino_al_ritorno(uint32_t pc);
+                for (int i = 0; i < atoi(pila); i++) { g_cpu.A[7] -= 4; m68k_write32(g_cpu.A[7], A(0x26312u)); }
+                zool_interpreta_fino_al_ritorno(A(0x34EAAu));
+            } else call_by_address(A(0x34EAAu));
+        }
+        void zool_oggetti_aggancio(int); zool_oggetti_aggancio(0); return 0;
+    }
     case 0x025F4Eu: { void zool_oggetti_aggancio(int); zool_oggetti_aggancio(1); return 0; }
     case 0x03B30Eu:
         g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[1] - 0x64u + m68k_read16(A(0x3B30Cu)));
@@ -631,6 +754,7 @@ void zool_cd32_quadro(uint64_t quadro) {
         fprintf(stderr, "[cop1lc] q%llu $%06X\n", (unsigned long long)quadro,
                 (uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82));
     zool_quadro_comune();                                 /* stato di Zool e trucchi (game/zool_spec.c) */
+    zona_quadro();                                        /* i campioni sotto la mappa del cambio di area */
     { void zool_largo_quadro(void); zool_largo_quadro(); }   /* 16:9: l'uscita dallo schermo di gioco */
 }
 

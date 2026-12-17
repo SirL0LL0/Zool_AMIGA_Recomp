@@ -175,6 +175,7 @@ void zool_interpreta_fino_al_ritorno(uint32_t pc) {
     s_ingressi[voce].volte++;
     g_dstat.interpretate++;
     uint32_t sp0 = g_cpu.A[7];
+    int pila_caricata = 0;            /* l'ultima istruzione era lea <ea>,A7 o movea.l <ea>,A7 */
     g_cpu.PC = pc;
     dentro();
     for (;;) {
@@ -182,12 +183,17 @@ void zool_interpreta_fino_al_ritorno(uint32_t pc) {
         if (g_cpu.A[7] > sp0) {
             /* non e' tornato: ha azzerato lo stack e salta altrove (il renderer
              * della gara).  Si prosegue nel codice tradotto, dove ci sono gli
-             * agganci che srotolano il C */
+             * agganci che srotolano il C.  Una pila caricata apposta non e' mai un ritorno, anche se
+             * cade 4 byte sopra l'ingresso: il CD32 entra nel livello bonus da un oggetto con
+             * jmp $25D86, che rimette A7 a $20444 (lea), e l'oggetto chiamato da $2630C l'aveva
+             * a $20440: la partenza del livello finiva li' (schermo nero, gioco a meta') */
             uint32_t rit = m68k_read32(sp0) & 0xFFFFFFu;
-            if ((g_cpu.PC & 0xFFFFFFu) != rit && g_cpu.A[7] != sp0 + 6 && g_cpu.A[7] != sp0 + 4)
+            if (pila_caricata ||
+                ((g_cpu.PC & 0xFFFFFFu) != rit && g_cpu.A[7] != sp0 + 6 && g_cpu.A[7] != sp0 + 4))
                 call_by_address(g_cpu.PC & 0xFFFFFFu);
             return;
         }
+        pila_caricata = 0;
         uint32_t ora = g_cpu.PC & 0xFFFFFFu;
         /* gli agganci del disco valgono anche qui; gli altri no (l'interprete esegue l'automodifica) */
         if (ora == 0x88A8u) genesis_game_instruction_hook(ora);
@@ -203,6 +209,7 @@ void zool_interpreta_fino_al_ritorno(uint32_t pc) {
          * suoi agganci, e quello nuovo torna qui passando per il miss (che lo registra) */
         uint16_t op = m68k_read16(ora);
         int chiamata = (op & 0xFFC0u) == 0x4E80u || (op & 0xFF00u) == 0x6100u;
+        pila_caricata = (op & 0xFFC0u) == 0x4FC0u || (op & 0xFFC0u) == 0x2E40u;
         /* Il port ha uno stack solo, Musashi due: un gestore di interrupt nuovo finisce con un rte che
          * torna in modo utente, e A7 diventerebbe l'USP di Musashi, mai aggiornato.  Il rte si fa
          * qui; per gli altri cambi di SR (move to SR) l'altro stack si tiene uguale. */

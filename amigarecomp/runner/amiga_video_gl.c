@@ -25,7 +25,7 @@
  * amiga_hw_altezza_visibile: 200 su 256 per Rock Star), il piu' grandi
  * possibile, con la forma del pixel scelta (amiga_video_gl_aspetto): PAL o
  * NTSC, cioe' come su un monitor 4:3 (AMIGA_PAR, AMIGA_PAR_NTSC: in NTSC le
- * 200 righe riempiono lo schermo), o quadrata. Con la scala intera
+ * 218 righe del quadro riempiono lo schermo), o quadrata. Con la scala intera
  * (predefinita) il fattore verticale e' intero, cosi' pixel e scanline
  * restano tutti uguali; senza, l'immagine riempie la finestra.
  * OpenGL 2.1 / GLSL 1.20: le funzioni degli shader si caricano con
@@ -93,8 +93,7 @@ static int s_intera = 1, s_aspetto = ASPETTO_PAL;
 void amiga_video_gl_scala_intera(int si) { s_intera = si != 0; }
 void amiga_video_gl_aspetto(int aspetto) { s_aspetto = aspetto >= 0 && aspetto < AMIGA_ASPETTI ? aspetto : ASPETTO_PAL; }
 double amiga_video_gl_par(int aspetto) {
-    /* un gioco NTSC (il CD32 americano) con la forma PAL: quella NTSC, le sue ~200 righe riempiono il 4:3 */
-    return aspetto == ASPETTO_QUADRATI ? 1.0 : aspetto == ASPETTO_NTSC || g_amiga_ntsc ? AMIGA_PAR_NTSC : AMIGA_PAR;
+    return aspetto == ASPETTO_QUADRATI ? 1.0 : aspetto == ASPETTO_NTSC ? AMIGA_PAR_NTSC : AMIGA_PAR;
 }
 
 const char *amiga_video_gl_nome(int modo) {

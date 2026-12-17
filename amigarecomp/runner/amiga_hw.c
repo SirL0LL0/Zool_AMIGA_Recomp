@@ -632,7 +632,10 @@ static void disegna(void) {
         uint16_t diw = s_custom[0x8E / 2], diwstop = s_custom[0x90 / 2];
         int v0 = diw >> 8, v1 = (diwstop >> 8) | ((diwstop & 0x8000) ? 0 : 0x100);
         int h0 = diw & 0xFF, h1 = (diwstop & 0xFF) | 0x100;
-        if (v1 - v0 >= 64) s_altezza_visibile = v1 - v0 < AMIGA_ALTEZZA ? v1 - v0 : AMIGA_ALTEZZA;
+        /* in NTSC il quadro finisce alla riga 262: una finestra da PAL (il CD32 americano: DIWSTOP $2C, riga 300)
+         * mostra solo le righe fino a li', il resto sarebbe nero in fondo e rimpicciolirebbe l'immagine */
+        int v1_vis = g_amiga_ntsc && v1 > (int)AMIGA_RIGHE_QUADRO ? (int)AMIGA_RIGHE_QUADRO : v1;
+        if (v1_vis - v0 >= 64) s_altezza_visibile = v1_vis - v0 < AMIGA_ALTEZZA ? v1_vis - v0 : AMIGA_ALTEZZA;
         if (h1 - h0 >= 64) s_larghezza_visibile = h1 - h0 < AMIGA_LARGHEZZA - 2 * g_amiga_largo ? h1 - h0 : AMIGA_LARGHEZZA - 2 * g_amiga_largo;
         if (riga < v0 || riga >= v1) continue;
         if (v0_rif < 0) { v0_rif = v0; h0_rif = h0; }

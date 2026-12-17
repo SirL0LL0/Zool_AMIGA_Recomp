@@ -14,6 +14,11 @@
 #include "amiga_paula.h"
 #include "amiga_hw.h"
 #include <string.h>
+/* AMIGA_AUDIO_LOG=file: ogni avvio di nota (diagnostica); AMIGA_AUDIO_LOG_REG=1 anche le scritture */
+#include <stdio.h>
+#include <stdlib.h>
+static FILE *s_log;
+static int s_log_pronto;
 
 #define CLOCK_AUDIO   (g_amiga_ntsc ? 3579545.0 : 3546895.0)   /* PAL, NTSC */
 #define CLOCK_CPU     ((double)AMIGA_CLOCK_CPU)
@@ -94,6 +99,8 @@ void amiga_paula_registro(uint32_t off, uint16_t v) {
     int n = (int)((off - 0xA0) >> 4);
     if (n < 0 || n > 3) return;
     canale_t *c = &s_c[n];
+    if (s_log && getenv("AMIGA_AUDIO_LOG_REG"))             /* anche ogni scrittura sui registri */
+        fprintf(s_log, "%llu w %d %X=%04X\n", (unsigned long long)s_cicli_fatti, n, off & 0x0F, v);
     switch (off & 0x0F) {
     case 0x0: c->lc = (c->lc & 0x0000FFFF) | (uint32_t)v << 16; break;
     case 0x2: c->lc = (c->lc & 0xFFFF0000) | (v & 0xFFFE); break;
@@ -103,11 +110,6 @@ void amiga_paula_registro(uint32_t off, uint16_t v) {
     }
 }
 
-/* AMIGA_AUDIO_LOG=file: ogni avvio di nota (diagnostica) */
-#include <stdio.h>
-#include <stdlib.h>
-static FILE *s_log;
-static int s_log_pronto;
 
 void amiga_paula_dmacon(uint16_t prima, uint16_t dopo) {
     if (!s_log_pronto) { s_log_pronto = 1; if (getenv("AMIGA_AUDIO_LOG")) s_log = fopen(getenv("AMIGA_AUDIO_LOG"), "w"); }
@@ -120,7 +122,10 @@ void amiga_paula_dmacon(uint16_t prima, uint16_t dopo) {
             if (s_log) fprintf(s_log, "%llu %d %06X %u %u %u\n", (unsigned long long)s_cicli_fatti, n,
                                s_c[n].lc, s_c[n].len, s_c[n].per, s_c[n].vol);
         }
-        else if (!ora && era) s_c[n].dma = 0;
+        else if (!ora && era) {
+            s_c[n].dma = 0;
+            if (s_log && getenv("AMIGA_AUDIO_LOG_REG")) fprintf(s_log, "%llu off %d\n", (unsigned long long)s_cicli_fatti, n);
+        }
     }
 }
 

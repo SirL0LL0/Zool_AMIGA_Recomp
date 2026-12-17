@@ -26,6 +26,11 @@ level_modes    = []
 # pulsante Salto: il controllo del su nel salto da terra (zool_salto_a_terra)
 # il nome nei record: attesa della riga 256 e cancellazione (zool_record_aggancio)
 # record: il nome confermato e' nella tabella, si salva su file
+# niente inerzia: la frenata senza destra/sinistra (zool_frenata_aggancio in game/zool_spec.c)
+[[widescreen_site]]
+addr = 0x01C458
+kind = "game_hook"
+
 [[widescreen_site]]
 addr = 0x00EE8E
 kind = "game_hook"

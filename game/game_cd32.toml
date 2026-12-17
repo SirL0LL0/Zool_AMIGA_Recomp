@@ -26,6 +26,11 @@ level_modes    = []
 # pulsante Salto: il controllo del rosso nel salto da terra (zool_salto_a_terra)
 # pulsante Salto: il controllo del rosso nel salto dalla parete (zool_salto_a_terra)
 # 16:9: la colonna dei nemici che nascono a sinistra, due colonne piu' in la' (zool_cd32.c)
+# niente inerzia: la frenata senza destra/sinistra (zool_frenata_aggancio in game/zool_spec.c)
+[[widescreen_site]]
+addr = 0x03C972
+kind = "game_hook"
+
 [[widescreen_site]]
 addr = 0x03066A
 kind = "game_hook"

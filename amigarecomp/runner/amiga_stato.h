@@ -39,5 +39,7 @@ int  amiga_stato_in_attesa(void);
 void amiga_stato_esegui(void);
 /* il gioco ha un punto sicuro adesso (in partita): altrimenti la richiesta si rifiuta subito */
 extern int (*g_amiga_stato_possibile)(void);
+/* dopo un caricamento riuscito (NULL = niente): il gioco rimette cio' che non sta nello stato */
+extern void (*g_amiga_stato_caricato)(void);
 
 #endif

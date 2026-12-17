@@ -37,3 +37,9 @@
 032CAA   attivazione
 032CB8   attivazione
 032CC0   attivazione
+# 16:9: la finestra di due tipi di oggetti (la piattaforma che sale e scende e un altro): fuori da 100 pixel a sinistra
+# o 420 a destra della telecamera l'oggetto sparisce appena nato (addi.w #$64,D1 ... subi.w #$C8,D1)
+0315C4   finestra dell'oggetto: addi.w #$64,D1
+0315D2   subi.w #$C8,D1
+03894C   finestra dell'oggetto: addi.w #$64,D1
+03895A   subi.w #$C8,D1

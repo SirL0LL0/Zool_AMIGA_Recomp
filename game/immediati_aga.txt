@@ -49,3 +49,9 @@
 012076   attivazione
 012084   attivazione
 01208C   attivazione
+# 16:9: la finestra di due tipi di oggetti (la piattaforma che sale e scende e un altro): fuori da 100 pixel a sinistra
+# o 420 a destra della telecamera l'oggetto sparisce appena nato (addi.w #$64,D1 ... subi.w #$C8,D1)
+010878   finestra dell'oggetto: addi.w #$64,D1
+010886   subi.w #$C8,D1
+018054   finestra dell'oggetto: addi.w #$64,D1
+018062   subi.w #$C8,D1

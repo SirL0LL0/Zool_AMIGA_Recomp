@@ -19,7 +19,7 @@ void amiga_imposta_ntsc(int ntsc);
 #define AMIGA_LARGHEZZA_GIOCO 320                /* colonne usate di solito (per la finestra) */
 #define AMIGA_ALTEZZA_GIOCO 256                  /* righe usate di solito (PAL) */
 #define AMIGA_PAR           (4.0 / 3.0 * 256.0 / 320.0)   /* forma del pixel lowres PAL su un 4:3 */
-#define AMIGA_PAR_NTSC      (4.0 / 3.0 * 200.0 / 320.0)   /* e NTSC: 200 righe riempiono il 4:3 */
+#define AMIGA_PAR_NTSC      (4.0 / 3.0 * 218.0 / 320.0)   /* e NTSC: le righe fino alla fine del quadro (dalla $2C: 218) riempiono il 4:3 */
 
 extern uint8_t *g_amiga_mem;          /* immagine della chip RAM (e oltre) */
 extern uint32_t g_amiga_mem_size;

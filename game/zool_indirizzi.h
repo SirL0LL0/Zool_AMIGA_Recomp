@@ -31,6 +31,9 @@ typedef struct {
     uint32_t salto_su;
     uint32_t record_attesa, record_dopo;
     uint32_t record_tabella, record_fatto;   /* record_fatto: il nome confermato e' appena entrato nella tabella */   /* i 10 record: 21 byte l'uno (" 1 GEORGE... 020000 " e 0), poi $FF (0 = CD32: nonvolatile) */     /* nome nei record: attesa della riga 256, poi cancella e riscrive */         /* byte: il su del joystick per il salto da terra (letto dopo aver tolto "in aria") */         /* ECS: nel quadro di mezzo il gioco ha gia' scambiato i buffer */
+    /* niente inerzia (l'opzione INERTIA OFF del gioco): la frenata senza destra/sinistra, la velocita' orizzontale
+     * (long, 16.16), il flag dell'opzione (byte, non 0 = OFF) */
+    uint32_t frenata, velocita, inerzia_off;
 } zool_indirizzi_t;
 
 const zool_indirizzi_t *zool_ind(void);

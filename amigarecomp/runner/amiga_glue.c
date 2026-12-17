@@ -76,13 +76,7 @@ static void imposta_cpu(int a4000) {
     s_soglia_quadro = g_vblank_threshold = AMIGA_CICLI_QUADRO * x;
 }
 
-/* NTSC (il CD32 americano): clock, righe e quadri al secondo; si sceglie prima di far partire il gioco */
-void amiga_imposta_ntsc(int ntsc) {
-    g_amiga_ntsc = ntsc;
-    g_amiga_clock_cpu = ntsc ? 7159090u : 7093790u;
-    g_amiga_righe_quadro = ntsc ? 262u : 313u;
-    s_soglia_quadro = g_vblank_threshold = AMIGA_CICLI_QUADRO * g_amiga_cpu_x;
-}
+
 
 /* Il C generato chiama glue_check_vblank() quando i cicli superano
  * g_vblank_threshold, a ogni blocco.  Di norma e' la fine del quadro, ma un
@@ -113,6 +107,7 @@ static int s_senza_finestra;
 __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #endif
+static int righe_finestra(void);
 static char s_ingressi_test[1024];
 static SDL_Window *s_win;
 static SDL_Renderer *s_ren;
@@ -236,6 +231,7 @@ static void leggi_impostazioni(impostazioni_t *s) {
     if (s->sensibilita_mouse < 25 || s->sensibilita_mouse > 400) s->sensibilita_mouse = 100;
 }
 
+/* PAL e NTSC vogliono dire "la forma del video della versione avviata" (amiga_imposta_ntsc): nel file resta PAL */
 static void scrivi_impostazioni(const impostazioni_t *s) {
     FILE *f = fopen("impostazioni.ini", "w");
     if (!f) return;
@@ -243,7 +239,8 @@ static void scrivi_impostazioni(const impostazioni_t *s) {
                "sensibilita_mouse=%d\ncattura_mouse=%d\nsalta_launcher=%d\nschermo=%d\nvblank_per_immagine=%d\n",
             s->scala, s->schermo_intero, s->filtro, s->volume, s->audio,
             s->sensibilita_mouse, s->cattura_mouse, s->salta_launcher, s->crt, s->vblank);
-    fprintf(f, "scala_intera=%d\naspetto=%d\nsalta_intro=%d\ndebug=%d\n", s->intera, s->aspetto, s->salta_intro, s->debug);
+    fprintf(f, "scala_intera=%d\naspetto=%d\nsalta_intro=%d\ndebug=%d\n", s->intera,
+            s->aspetto == ASPETTO_NTSC ? ASPETTO_PAL : s->aspetto, s->salta_intro, s->debug);
     fprintf(f, "sorgente=%d\nlingua=%d\ndisco=%s\n", s->sorgente, s->lingua, s->disco);
     fprintf(f, "versione_tasti=%d\nzona_morta=%d\ncampo=%d\nformato_16_9=%d\nvsync=%d\n", VERSIONE_TASTI, s->zona_morta,
             s->campo, s->formato, s->vsync);
@@ -364,9 +361,20 @@ static void eccezione(uint32_t vettore, int livello) {
     m68k_write16(g_cpu.A[7] -= 2, g_cpu.SR);
     g_cpu.SR |= SR_S;
     if (livello > 0) g_cpu.SR = (uint16_t)((g_cpu.SR & ~0x0700u) | ((unsigned)livello << 8));
+    int *split = g_amiga_codice ? g_amiga_codice->split_sp_popped : NULL;
+    int split_prima = split ? *split : 0, rte_prima = s_rte_pending;
+    if (split) *split = 0;
     if (g_amiga_esegui) g_amiga_esegui(m68k_read32(vettore));   /* prove: tutto con l'interprete */
     else call_by_address(m68k_read32(vettore));
     s_rte_pending = 0;               /* l'RTE del gestore torna qui */
+    if (split) {
+        static int log = -1;
+        if (log < 0) log = getenv("AMIGA_LOG_SPLIT") != NULL;
+        if (log && (*split || split_prima || rte_prima))
+            fprintf(stderr, "[split] q%llu gestore livello %d: resta %d (prima %d, rte %d)\n",
+                    (unsigned long long)s_quadri, livello, *split, split_prima, rte_prima);
+        *split = split_prima;
+    }
 }
 
 void m68k_trap_vector(uint8_t vec) { eccezione((uint32_t)vec * 4u, 0); }
@@ -631,6 +639,9 @@ static void fine_quadro(void) {
     if (!s_quadro_saltato) g_quadri_cpu++;
     s_quadro_saltato = 0;
     if (g_game_spec.on_frame_post) g_game_spec.on_frame_post(s_quadri);
+    if (getenv("AMIGA_LOG_RIGHE") && (uint64_t)atoll(getenv("AMIGA_LOG_RIGHE")) == s_quadri)   /* prove: righe mostrate */
+        fprintf(stderr, "[righe] q%llu visibili %d x %d, finestra %d righe, pixel %.4f\n", (unsigned long long)s_quadri,
+                amiga_hw_larghezza_visibile(), amiga_hw_altezza_visibile(), righe_finestra(), amiga_video_gl_par(s_imp.aspetto));
     /* formato adattivo: la finestra puo' passare su un altro monitor (ogni mezzo secondo) */
     if (s_imp.formato == 2 && s_quadri % 25 == 0) g_amiga_formato_largo = formato_effettivo();
     {   /* il gioco ha cambiato la larghezza (formato 4:3 / 16:9): la finestra la segue */
@@ -754,8 +765,11 @@ static void fine_quadro(void) {
     }
 }
 
+/* righe della finestra: 256 in PAL; in NTSC quelle fino alla fine del quadro (dalla riga $2C: 218) */
+static int righe_finestra(void) { return g_amiga_ntsc ? (int)AMIGA_RIGHE_QUADRO - 0x2C : AMIGA_ALTEZZA_GIOCO; }
+
 /* larghezza della finestra per la forma del pixel (ASPETTO_*); alta
- * AMIGA_ALTEZZA_GIOCO * scala; col 3D ridisegnato anche per il campo visivo */
+ * righe_finestra() * scala; col 3D ridisegnato anche per il campo visivo */
 static int larghezza_finestra(int aspetto, int scala) {
     double largo = s_imp.crt == SCHERMO_3D ? amiga_video_gl_campo(s_imp.campo) / (4.0 / 3.0) : 1.0;
     return (int)((AMIGA_LARGHEZZA_GIOCO + 2 * g_amiga_largo) * amiga_video_gl_par(aspetto) * scala * largo + 0.5);
@@ -764,7 +778,7 @@ static int larghezza_finestra(int aspetto, int scala) {
 /* cambiato il modello: in finestra, la finestra prende le sue proporzioni */
 static void adatta_finestra(void) {
     if (!s_win || (SDL_GetWindowFlags(s_win) & SDL_WINDOW_FULLSCREEN)) return;
-    SDL_SetWindowSize(s_win, larghezza_finestra(s_imp.aspetto, s_scala), AMIGA_ALTEZZA_GIOCO * s_scala);
+    SDL_SetWindowSize(s_win, larghezza_finestra(s_imp.aspetto, s_scala), righe_finestra() * s_scala);
 }
 
 /* renderer SDL (senza OpenGL): le righe usate, scala intera */
@@ -844,11 +858,11 @@ static int scala_massima(void) {
     SDL_Rect area;
     int d = s_win ? SDL_GetWindowDisplayIndex(s_win) : 0, m = 1;
     if (SDL_GetDisplayUsableBounds(d < 0 ? 0 : d, &area) != 0) return 8;
-    while (m < 16 && larghezza_finestra(s_imp.aspetto, m + 1) <= area.w && AMIGA_ALTEZZA_GIOCO * (m + 1) <= area.h) m++;
+    while (m < 16 && larghezza_finestra(s_imp.aspetto, m + 1) <= area.w && righe_finestra() * (m + 1) <= area.h) m++;
     return m;
 }
 static void v_finestra(char *b, size_t n) {
-    snprintf(b, n, "Finestra: x%d (%dx%d)  < >", s_scala, larghezza_finestra(s_imp.aspetto, s_scala), AMIGA_ALTEZZA_GIOCO * s_scala);
+    snprintf(b, n, "Finestra: x%d (%dx%d)  < >", s_scala, larghezza_finestra(s_imp.aspetto, s_scala), righe_finestra() * s_scala);
 }
 static void a_finestra(int verso) {
     int m = scala_massima();
@@ -892,6 +906,22 @@ static void a_pal(int verso) {
     adatta_finestra();
     scrivi_impostazioni(&s_imp);
 }
+/* NTSC (il CD32 americano): clock, righe e quadri al secondo; si sceglie prima di far partire il gioco.  La forma
+ * del pixel segue il video della versione (NTSC: le ~200 righe riempiono il 4:3), salvo i pixel quadrati; il menu
+ * la cambia solo per questa partita (nelle impostazioni resta PAL) */
+void amiga_imposta_ntsc(int ntsc) {
+    g_amiga_ntsc = ntsc;
+    g_amiga_clock_cpu = ntsc ? 7159090u : 7093790u;
+    g_amiga_righe_quadro = ntsc ? 262u : 313u;
+    s_soglia_quadro = g_vblank_threshold = AMIGA_CICLI_QUADRO * g_amiga_cpu_x;
+    int forma = ntsc ? ASPETTO_NTSC : ASPETTO_PAL;
+    if (s_imp.aspetto != ASPETTO_QUADRATI && s_imp.aspetto != forma) {
+        s_imp.aspetto = forma;
+        if (s_gl) amiga_video_gl_aspetto(s_imp.aspetto);
+    }
+    adatta_finestra();                                   /* anche le righe: in NTSC meno */
+}
+
 /* savestate: si fanno al prossimo punto sicuro del gioco, a menu chiuso */
 static void v_salva_stato(char *b, size_t n) { snprintf(b, n, "Salva stato (F5)  slot %d  < >", g_amiga_stato_slot); }
 static void v_carica_stato(char *b, size_t n) { snprintf(b, n, "Carica stato (F9)  slot %d  < >", g_amiga_stato_slot); }
@@ -1356,6 +1386,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[debug] registro di %s\n", g_game_spec.display_name);
     }
     g_amiga_salta_intro = imp.salta_intro || getenv("ZOOL_SALTA_INTRO");
+    if (imp.aspetto == ASPETTO_NTSC) imp.aspetto = ASPETTO_PAL;   /* si parte PAL: amiga_imposta_ntsc la cambia */
     s_imp = imp;
     if (getenv("AMIGA_FORMATO")) {                                   /* per le prove: 0, 1, 2 */
         int f = atoi(getenv("AMIGA_FORMATO"));

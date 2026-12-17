@@ -14,6 +14,7 @@
 
 void (*g_amiga_stato_gioco)(amiga_stato_t *s);
 int (*g_amiga_stato_possibile)(void);
+void (*g_amiga_stato_caricato)(void);
 int g_amiga_stato_slot = 1;
 static int s_richiesta;
 
@@ -106,6 +107,7 @@ static void carica(void) {
     s.carica = 1;
     tutto(&s);
     free(s.p);
+    if (g_amiga_stato_caricato) g_amiga_stato_caricato();
     avviso("Stato %d caricato", g_amiga_stato_slot);
 }
 
