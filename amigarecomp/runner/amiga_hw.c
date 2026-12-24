@@ -357,6 +357,10 @@ static uint32_t rgb(uint16_t c) {
  * (banco = BPLCON3 bit 15-13); con LOCT (bit 9) a 0 scrive i 4 bit alti di R, G e B e li
  * copia nei bassi, con LOCT a 1 solo i bassi.  ECS: 32 colori a 12 bit. */
 static uint32_t s_tavolozza[256];
+/* per-line colour overrides (24-bit sky, game/zool_cielo.c): called at the start of the picture with the copper list
+ * it runs, then before drawing each line; it fills up to max (colour index, ARGB) pairs used for that line only */
+void (*g_amiga_colori_inizio)(uint32_t cop1lc);
+int (*g_amiga_colori_riga)(int riga, int *indice, uint32_t *valore, int max);
 int g_amiga_aga = 1;                 /* Zool AGA: Alice e Lisa; AMIGA_ECS=1 per l'A500 */
 
 static void scrivi_colore(int n, uint16_t v) {
@@ -511,10 +515,13 @@ static uint8_t *s_strato = s_strato_mem;   /* spostato di g_amiga_largo: indice 
  * puntatore e per altrettante parole in piu' dopo, e la finestra si allarga dai due lati.
  * Il gioco deve aver preparato i dati (riga piu' lunga, modulo giusto).  PF2 con
  * g_amiga_pf2_riga > 0: i piani pari si leggono a giro dentro la loro riga (sfondo che si ripete
- * ogni g_amiga_pf2_periodo byte; le righe sono allineate a g_amiga_pf2_riga dall'indirizzo 0). */
+ * ogni g_amiga_pf2_periodo byte; le righe sono allineate a g_amiga_pf2_riga da g_amiga_pf2_base). */
 int g_amiga_largo;
 int (*g_amiga_riga_larga)(int riga);
 int g_amiga_pf2_riga, g_amiga_pf2_periodo;
+uint32_t g_amiga_pf2_base;           /* where the first of those lines starts (CD32: not a multiple of the line) */
+static uint8_t s_masc_sprite[AMIGA_ALTEZZA_VIDEO * AMIGA_LARGHEZZA];   /* zoom: the pixels drawn by sprites (2: written by the copper, not by DMA) */
+const uint8_t *amiga_hw_maschera_sprite(void) { return s_masc_sprite; }
 static int s_solo_pf;                /* AMIGA_SOLO_PF=1 o 2: si vede un playfield solo */
 
 static void sprite_disegna(uint32_t *out, int h0, int dbl) {
@@ -547,6 +554,7 @@ static void sprite_disegna(uint32_t *out, int h0, int dbl) {
                 if (strato == 1 && coppia >= (dbl ? pf1p : pf2p)) continue;
                 if (strato == 2 && coppia >= pf2p) continue;
                 out[x] = s_tavolozza[indice & 255];
+                s_masc_sprite[out + x - s_quadro] = 1;
             }
         }
     }
@@ -572,6 +580,7 @@ static void sprite_disegna(uint32_t *out, int h0, int dbl) {
                 if (strato == 1 && coppia >= (dbl ? pf1p : pf2p)) continue;
                 if (strato == 2 && coppia >= pf2p) continue;
                 out[x] = col[c - 1];
+                s_masc_sprite[out + x - s_quadro] = 2;
             }
         }
     }
@@ -582,11 +591,21 @@ static void sprite_disegna(uint32_t *out, int h0, int dbl) {
 /* AMIGA_LOG_COPPER=quadro: ogni MOVE del copper di quel quadro con la sua riga */
 static int s_log_copper;
 
+static amiga_riga_t s_righe[AMIGA_ALTEZZA_VIDEO];
+static int s_vista_w, s_vista_h;                 /* zoom: the composed picture (0 = the game's) */
+const amiga_riga_t *amiga_hw_riga(int y) { return y >= 0 && y < AMIGA_ALTEZZA_VIDEO && s_righe[y].valida ? &s_righe[y] : NULL; }
+uint32_t *amiga_hw_quadro_scrivibile(void) { return s_quadro; }
+void amiga_hw_vista(int colonne, int righe) { s_vista_w = colonne; s_vista_h = righe; }
+
 static void disegna(void) {
+    s_vista_w = s_vista_h = 0;
+    for (int y = 0; y < AMIGA_ALTEZZA_VIDEO; y++) s_righe[y].valida = 0;
     { static long q = -2; if (q == -2) q = getenv("AMIGA_LOG_COPPER") ? atol(getenv("AMIGA_LOG_COPPER")) : -1; s_log_copper = (long)s_quadri == q; }
     uint32_t pc = (uint32_t)s_custom[0x80 / 2] << 16 | s_custom[0x82 / 2];
     /* le righe fuori dalla finestra video restano nere (bordo) */
     for (int i = 0; i < AMIGA_LARGHEZZA * AMIGA_ALTEZZA; i++) s_quadro[i] = 0xFF000000u;
+    if (g_amiga_zoom > 100) memset(s_masc_sprite, 0, sizeof s_masc_sprite);
+    if (g_amiga_colori_inizio) g_amiga_colori_inizio(pc);
     int attesa = -1, fermo = 0;
     uint32_t pt[8] = {0};
     sprite_inizio_quadro();
@@ -635,7 +654,7 @@ static void disegna(void) {
         /* in NTSC il quadro finisce alla riga 262: una finestra da PAL (il CD32 americano: DIWSTOP $2C, riga 300)
          * mostra solo le righe fino a li', il resto sarebbe nero in fondo e rimpicciolirebbe l'immagine */
         int v1_vis = g_amiga_ntsc && v1 > (int)AMIGA_RIGHE_QUADRO ? (int)AMIGA_RIGHE_QUADRO : v1;
-        if (v1_vis - v0 >= 64) s_altezza_visibile = v1_vis - v0 < AMIGA_ALTEZZA ? v1_vis - v0 : AMIGA_ALTEZZA;
+        if (v1_vis - v0 >= 64) s_altezza_visibile = v1_vis - v0 < AMIGA_ALTEZZA_VIDEO ? v1_vis - v0 : AMIGA_ALTEZZA_VIDEO;
         if (h1 - h0 >= 64) s_larghezza_visibile = h1 - h0 < AMIGA_LARGHEZZA - 2 * g_amiga_largo ? h1 - h0 : AMIGA_LARGHEZZA - 2 * g_amiga_largo;
         if (riga < v0 || riga >= v1) continue;
         if (v0_rif < 0) { v0_rif = v0; h0_rif = h0; }
@@ -669,8 +688,20 @@ static void disegna(void) {
         int parole = hires ? (de - ds) / 4 + 2 : (de - ds) / 8 + 1;
         int bit_riga = parole * 16;
         int primo = ds * 2 + 17 - h0;      /* colonna del framebuffer del primo pixel letto */
-        if (y >= 0 && y < AMIGA_ALTEZZA) {
+        if (y >= 0 && y < AMIGA_ALTEZZA_VIDEO) {
             s_riga_piano0[y] = pt[0];
+            int n_sost = 0, sost_i[32];
+            uint32_t sost_v[32], sost_prima[32];
+            if (g_amiga_colori_riga) {
+                n_sost = g_amiga_colori_riga(riga, sost_i, sost_v, 32);
+                for (int k = 0; k < n_sost; k++) { sost_prima[k] = s_tavolozza[sost_i[k] & 255]; s_tavolozza[sost_i[k] & 255] = sost_v[k]; }
+            }
+            if (g_amiga_zoom > 100) {
+                amiga_riga_t *r = &s_righe[y];
+                memcpy(r->pt, pt, sizeof r->pt);
+                memcpy(r->tavolozza, s_tavolozza, sizeof r->tavolozza);
+                r->con1 = con1; r->primo = primo; r->pf2_base = pf2_base; r->valida = 1;
+            }
             uint32_t *out = &s_quadro[y * AMIGA_LARGHEZZA];
             int largo = h1 - h0 < AMIGA_LARGHEZZA - 2 * g_amiga_largo ? h1 - h0 : AMIGA_LARGHEZZA - 2 * g_amiga_largo;
             /* schermo largo: le colonne in piu' di questa riga e i byte letti prima del puntatore */
@@ -696,7 +727,8 @@ static void disegna(void) {
                     }
                     uint32_t a = (pt[p] & ~1u) - (uint32_t)extra_byte + (uint32_t)(i >> 3);   /* i puntatori sono a parole */
                     if (lr && dbl && (p & 1) && g_amiga_pf2_riga > 0) {   /* PF2 a giro nella sua riga */
-                        uint32_t base = ((pt[p] & ~1u) / (uint32_t)g_amiga_pf2_riga) * (uint32_t)g_amiga_pf2_riga;
+                        uint32_t fase = g_amiga_pf2_base % (uint32_t)g_amiga_pf2_riga;
+                        uint32_t base = (((pt[p] & ~1u) - fase) / (uint32_t)g_amiga_pf2_riga) * (uint32_t)g_amiga_pf2_riga + fase;
                         int o = (int)((pt[p] & ~1u) - base) - extra_byte + (i >> 3);
                         while (o < 0) o += g_amiga_pf2_periodo;
                         while (o >= g_amiga_pf2_riga) o -= g_amiga_pf2_periodo;
@@ -737,6 +769,7 @@ static void disegna(void) {
             sprite_disegna(out, h0, dbl);
             if (apre > 0)                                  /* finestra aperta piu' a destra o chiusa */
                 for (int x = -lr; x < largo + lr && x < apre; x++) out[x] = s_tavolozza[0];
+            for (int k = n_sost - 1; k >= 0; k--) s_tavolozza[sost_i[k] & 255] = sost_prima[k];
         }
         {   /* sulle righe larghe il fetch e' di 2*extra parole in piu' (il gioco ha il modulo giusto) */
             int extra_parole = g_amiga_largo && g_amiga_riga_larga && riga >= v0 && riga < v1 && g_amiga_riga_larga(riga) ? g_amiga_largo / 16 * 2 : 0;
@@ -749,6 +782,7 @@ uint64_t g_amiga_cambi_schermo;
 
 int g_amiga_ritmo_pal;
 
+uint32_t amiga_hw_tavolozza(int i) { return s_tavolozza[i & 255]; }
 uint16_t amiga_hw_colore(int i) { return s_custom[0x180 / 2 + (i & 31)]; }
 
 void amiga_hw_init(void) {
@@ -805,8 +839,8 @@ int amiga_hw_riga_di(uint32_t a) {
 }
 
 const uint32_t *amiga_hw_marchi_quadro(void) { return g_amiga_marchi ? s_marchi_quadro : NULL; }
-int amiga_hw_altezza_visibile(void) { return s_altezza_visibile; }
-int amiga_hw_larghezza_visibile(void) { return s_larghezza_visibile + 2 * g_amiga_largo; }
+int amiga_hw_altezza_visibile(void) { return s_vista_h ? s_vista_h : s_altezza_visibile; }
+int amiga_hw_larghezza_visibile(void) { return s_vista_w ? s_vista_w : s_larghezza_visibile + 2 * g_amiga_largo; }
 
 void amiga_hw_tasto(uint8_t raw, int rilasciato) {
     if (s_n_tasti < (int)sizeof s_tasti) s_tasti[s_n_tasti++] = (uint8_t)(raw | (rilasciato ? 0x80 : 0));

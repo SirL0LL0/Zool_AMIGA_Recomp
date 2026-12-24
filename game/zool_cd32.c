@@ -18,6 +18,7 @@
 #include "genesis_runtime.h"
 #include "amiga_hw.h"
 #include "amiga_codice.h"
+#include "zool_zoom.h"
 #include "amiga_ingressi.h"
 #include "zool_indirizzi.h"
 
@@ -667,6 +668,8 @@ void flag_sub(uint32_t dst, uint32_t src, int bit, int con_x);
 int zool_largo_aggancio(uint32_t pc);
 int zool_largo_attivo(void);
 int zool_cd32_istruzione(uint32_t pc_vero) {
+    if (zool_cd32_us() && pc_vero == 0x0263ECu) { zool_zoom_scambio(); return 0; }   /* the buffers are swapped */
+    if (zool_zoom_aggancio(pc_vero)) return 1;           /* zoom out (game/zool_zoom.c) */
     if (zool_largo_aggancio(pc_vero)) return 1;          /* 16:9 (game/zool_spec.c, anche l'inizio del disegno) */
     { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc_vero); }   /* il nome nei record */
     uint32_t pc = EU(pc_vero);                           /* da qui gli indirizzi del CD europeo */

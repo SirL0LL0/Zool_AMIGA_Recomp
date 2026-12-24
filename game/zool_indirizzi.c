@@ -44,8 +44,8 @@ static const zool_indirizzi_t s_cd32 = {
     .frenata = 0x3C972, .velocita = 0x3F0B8, .inerzia_off = 0x2995E,
 };
 
-/* CD32 NTSC (USA): gli stessi del CD europeo, tradotti con tools/mappa_build.py (lo scambio dei buffer dopo l'attesa
- * e' una subroutine, $25F3A; la lista del gioco comincia dalla riga $10) */
+/* CD32 NTSC (USA): gli stessi del CD europeo, tradotti con tools/mappa_build.py (lo scambio dei buffer e' alla fine
+ * del ciclo, $263EC, come nell'ECS: nel quadro di mezzo e' gia' fatto; la lista del gioco comincia dalla riga $10) */
 static const zool_indirizzi_t s_cd32us = {
     .lista_gioco = 0x2C1CE, .energia = 0x3F3E0, .vite = 0x4359C, .tempo = 0x204E4, .mondo = 0x20451, .area = 0x2044D,
     .area_finita = 0x42414, .aggancio_mondo = 0x25D68, .aria = 0x3F11D, .parete = 0x3F15C, .fotogramma = 0x25AF8,
@@ -55,6 +55,7 @@ static const zool_indirizzi_t s_cd32us = {
     .mezzo_w_dst = 0x2047A, .mezzo_w_src = 0x2047E, .mezzo_b_dst = 0x20478, .mezzo_b_src = 0x2047C,
     .mezzo_l_dst = 0x20480, .mezzo_l_src = 0x20484, .mezzo_x_src = 0x20488, .mezzo_y_src = 0x2048A,
     .record_attesa = 0x2E8BC, .record_dopo = 0x2E8C8,
+    .senza_scambio = 1,
     .salto_su = 0x204F0,                     /* il pulsante rosso, letto dal salto da terra a $30350 */
     .frenata = 0x3C9AE, .velocita = 0x3F0F4, .inerzia_off = 0x2997A,
 };

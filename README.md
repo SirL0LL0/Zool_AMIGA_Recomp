@@ -85,10 +85,13 @@ machine it only shows a warning).
 - **The disks are read directly**: IPF (ECS and AGA) and CUE/BIN (CD32), with no conversion step.
 - **Widescreen 16:9** (416 pixels instead of 320) in all versions, switchable in the launcher or in the
   in-game menu while playing: 4:3, 16:9 or **adaptive** (16:9 on a wide monitor, 4:3 on a 4:3 one).
+- **Zoom out** (in-game menu: 1.25x or 1.5x): more of the level around the original picture, in all versions, in
+  4:3 and 16:9. The bonus level stays unzoomed.
+- **24-bit sky** (option, on by default): the sky bands are drawn as a smooth gradient.
 - **50 fps enemies**: the game scrolls at 50 frames per second but draws the enemies at 25; they can be drawn
   at 50 too (option, on by default).
-- **Jump button**: jump on a gamepad button instead of up, with the original jump heights; up on the d-pad
-  then only climbs and aims (in the bonus level it still moves the ship).
+- **Jump button**: jump on a gamepad button (B) or a key (left Alt) instead of up, with the original jump
+  heights; up on the d-pad or the keyboard then no longer jumps (in the bonus level it still moves the ship).
 - **Music and sound effects together** (AGA and ECS): the original game plays either music or effects; here the
   chosen tune plays alongside the effects.
 - **High scores saved** (AGA and ECS; the CD32 version saves them itself).

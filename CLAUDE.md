@@ -2,6 +2,7 @@
 
 Note per Claude, iniziate il 07/12/2026. Rispondi in italiano. Nel repository solo inglese (commit, README, note delle release): commit brevi, senza prefissi.
 Repository: https://github.com/SirL0LL0/Zool_AMIGA_Recomp (pubblico), release v1.0 del 10/12/2026 (zip win64: exe, SDL2.dll, assets, README.txt).
+Ultima release: v1.4 del 17/12/2026.
 
 ## Cos'e'
 Port per ricompilazione statica di **Zool AGA** (A1200, 2 floppy: lo dicono la lista copper del gioco, con
@@ -418,3 +419,31 @@ stato la foto e' la memoria dello stato (un salvataggio gia' rovinato resta tale
 sempre $F000, il canale lo spegne il VBlank ($2CC06 EU) dopo i quadri della tabella $44400 (LC, PER, VOL, quadri; suono = D0*10,
 routine $2C9C4).  Prove: AMIGA_AUDIO_LOG=file con AMIGA_AUDIO_LOG_REG=1 (scritture e spegnimenti), ZOOL_SENZA_CD=1 (solo Paula),
 ZOOL_LOG_OS stampa anche le Read (indirizzo, byte).  Area finita: EU $423D8, US $42414.
+**Zoom out (23/12, issue 1 della repo; non committato; nato per l'AGA, gli indirizzi qui sono i suoi)**: game/zool_zoom.c.  Voce "Zoom" del menu in gioco (no, 1.25x, 1.5x;
+`zoom` = 100/125/150 in impostazioni.ini, `AMIGA_ZOOM` nelle prove), anche in 4:3, non nel bonus.  Il gioco
+disegna come sempre; dopo il disegno (dopo_il_disegno) si compone una vista piu' grande (624x384 a 1.5x; framebuffer ora 640x384) con il
+quadro del gioco dentro e attorno tile (mappa), oggetti (lista $1B8C, foto a ogni $BA1C per buffer) e sfondo, coi registri di ogni riga
+(amiga_hw_riga).  Conti: schermo -> mappa MX = colonna*16+16-fine, MY = riga*16+1+(($11F-$151C)&15); oggetti x-camera-17.  Il gioco salta
+l'ultima riga dei due buffer verticali al giro (288 e 256): la parte attorno la segue.  La vista non esce dalla mappa.
+Nemici: le scansioni del gioco ($F954, $F978, $F8DE, $F918) sono sostituite da una 64 pixel oltre i bordi della vista ($6DB6): nascono li',
+salgono dal terreno in 2-3 passi fuori vista e sono sempre attivi (fermarli fuori dalla zona originale e' stato provato: all'utente davano
+fastidio, e si vedevano salire al risveglio); $1AB8A = finestra della vista.  Quelli nati a inizio livello non si disegnano per 10 quadri.
+Fondale e cielo: si ridisegna tutto, anche dentro il quadro del gioco (da li' restano solo gli sprite, amiga_hw_maschera_sprite), per la
+telecamera virtuale della vista (s_dx/s_dy): ai bordi della mappa la vista sta ferma mentre la telecamera del gioco va, e il fondale
+slittava.  Legge: prima colonna (MX+1)/2, prima riga (MY+15)/2; cielo telecamera/4.
+Prove: `ZOOL_ZOOM_PROVA=1` confronta la mia immagine col quadro del gioco (di norma differisce solo Zool, ~700 pixel; 2 = la mostra),
+`ZOOL_CAMBIA_ZOOM=q:zoom,...`.  Con lo zoom spento memoria e quadri uguali alla v1.4.
+**Zoom, tutte le versioni (24/12)**: zool_zoom.c ha una tabella di indirizzi per versione (dati_t, trovati con tools/mappa_build.py AGA -> ECS/CD32).
+CD32: lo stesso motore (NTSC: 218 righe, s_alto).  ECS: niente fondale separato, il cielo e' il colore 9 dei tile (fasce da 26 righe, tabella
+puntata da $1EE7A, fase $1EE78, meta' velocita'), il livello comincia dalla riga 0, l'anello non salta righe; il punteggio e' fatto di sprite del
+copper (2 nella maschera degli sprite) e va in cima e in fondo alla vista.  Posizione del mezzo passo ECS copiata a $1FFF04/$1FFF08.
+Prove: build/zoom/prova_v.sh e giro_v.sh (ignorati da git).
+Corretti intanto: CD32 16:9, una striscia del fondale sbagliata (non e' a un multiplo di 80 byte: g_amiga_pf2_base); CD32 USA, i nemici a 50 non
+si vedevano (scambia i buffer a fine ciclo, $263EC, come l'ECS: senza_scambio).
+Da fare: voce nel launcher, sprite oltre il quadro del gioco, boss.
+**Cielo a 24 bit (23/12, tutte le versioni)**: game/zool_cielo.c (da z2_sky.c di Zool 2): legge la lista copper a inizio quadro e sfuma riga
+per riga i colori che cambiano a bande (g_amiga_colori_inizio/g_amiga_colori_riga nel runner).  Voce "Cielo" nel menu, `cielo24` in
+trucchi.ini, di partenza acceso; `ZOOL_CIELO=0/1` nelle prove, spento con ZOOL_SENZA_TRUCCHI.
+**Salto da tastiera (24/12)**: come sul joypad: nei livelli a piedi, se il Salto ha un tasto (di partenza Alt), il su della tastiera non
+salta piu' (nemmeno dalla parete).  Senza un tasto per il Salto il su salta, passando dal filtro: una pressione = un salto.  AGA ed ECS; nel
+CD32 il su non ha mai saltato.  Nel bonus il su muove la navicella.

@@ -149,3 +149,24 @@ kind = "game_hook"
 extra = [0x001002, 0x0067B6, 0x0067C4, 0x00AE62, 0x00521C, 0x0054CA, 0x0088A8, 0x005858,
          # le routine che il gioco scrive nell'operando del jsr a $AED2 (vedi sopra)
          0x0148EC, 0x007874, 0x007E56, 0x0081CC, 0x00B526, 0x00DB64, 0x00F75E]
+
+# zoom out (game/zool_zoom.c): enemy scans at the edges of the screen, "near enough" test
+[[widescreen_site]]
+addr = 0x00F8DE
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00F918
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00F954
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x00F978
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x01AB8A
+kind = "game_hook"

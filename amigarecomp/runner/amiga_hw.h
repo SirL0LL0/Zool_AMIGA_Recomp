@@ -14,8 +14,9 @@ void amiga_imposta_ntsc(int ntsc);
 #define AMIGA_CICLI_RIGA    454u                 /* riga: 227 cicli colore */
 #define AMIGA_RIGHE_QUADRO  g_amiga_righe_quadro /* PAL 313 (50 Hz, quadro lungo), NTSC 262 */
 #define AMIGA_CICLI_QUADRO  (AMIGA_CICLI_RIGA * AMIGA_RIGHE_QUADRO)
-#define AMIGA_LARGHEZZA     512                  /* il framebuffer: overscan e schermo largo */
-#define AMIGA_ALTEZZA       288
+#define AMIGA_LARGHEZZA     640                  /* il framebuffer: overscan, schermo largo e zoom */
+#define AMIGA_ALTEZZA       384
+#define AMIGA_ALTEZZA_VIDEO 288                  /* le righe che il chip puo' mostrare */
 #define AMIGA_LARGHEZZA_GIOCO 320                /* colonne usate di solito (per la finestra) */
 #define AMIGA_ALTEZZA_GIOCO 256                  /* righe usate di solito (PAL) */
 #define AMIGA_PAR           (4.0 / 3.0 * 256.0 / 320.0)   /* forma del pixel lowres PAL su un 4:3 */
@@ -45,6 +46,20 @@ extern int g_amiga_pf2_riga, g_amiga_pf2_periodo;
 /* formato scelto (menu, impostazioni.ini, AMIGA_FORMATO=1): 1 = 16:9.  Il gioco lo legge e
  * mette g_amiga_formato_possibile = 1 se lo sa fare (amiga_glue.c) */
 extern int g_amiga_formato_largo, g_amiga_formato_possibile;
+/* Zoom out (percent, 100 = off): the game composes a larger picture around its own after the frame has been
+ * drawn (g_amiga_dopo_il_disegno), from the registers of each line, and sets its size with amiga_hw_vista.
+ * The game sets g_amiga_zoom_possibile when it can (amiga_glue.c) */
+extern int g_amiga_zoom, g_amiga_zoom_possibile;
+typedef struct {
+    uint32_t pt[8], tavolozza[256];              /* bitplane pointers and palette of the line */
+    uint16_t con1;
+    int primo, pf2_base, valida;                 /* x of the first pixel fetched, first PF2 colour */
+} amiga_riga_t;
+const amiga_riga_t *amiga_hw_riga(int y);        /* NULL if the line was not drawn (or the zoom is off) */
+uint32_t *amiga_hw_quadro_scrivibile(void);
+uint32_t amiga_hw_tavolozza(int i);               /* a colour of the palette now, ARGB */
+const uint8_t *amiga_hw_maschera_sprite(void);   /* 1 = the pixel of the framebuffer comes from a sprite */
+void     amiga_hw_vista(int colonne, int righe); /* visible size of this frame */
 /* intorno al disegno di ogni quadro (amiga_glue.c): il gioco prepara un'immagine diversa (oggetti a
  * meta' strada) e dopo rimette la memoria */
 extern void (*g_amiga_prima_del_disegno)(void);

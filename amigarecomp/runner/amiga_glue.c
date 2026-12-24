@@ -156,6 +156,7 @@ typedef struct {
     int campo;                       /* campo visivo del 3D ridisegnato: CAMPO_* (amiga_video_gl.h) */
     int lingua;                      /* LINGUA_ITALIANO / LINGUA_INGLESE */
     int formato;                     /* 0 = 4:3, 1 = schermo largo (16:9), 2 = adattivo (16:9 se il monitor e' largo) */
+    int zoom;                        /* 100, 125, 150: how much level is shown (g_amiga_zoom) */
     int vsync;                       /* VSYNC_ACCESO, VSYNC_SPENTO, VSYNC_ADATTIVO (come il launcher) */
     char disco[512];                 /* il floppy scelto (uno dei quattro IPF), "" = nessuno */
 } impostazioni_t;
@@ -222,6 +223,7 @@ static void leggi_impostazioni(impostazioni_t *s) {
         else if (!strcmp(k, "zona_morta")) s->zona_morta = v >= 0 && v <= 100 ? v : 18;
         else if (!strcmp(k, "campo")) s->campo = v >= 0 && v < AMIGA_CAMPI ? v : CAMPO_4_3;
         else if (!strcmp(k, "formato_16_9")) s->formato = v >= 0 && v <= 2 ? v : 0;
+        else if (!strcmp(k, "zoom")) s->zoom = v == 125 || v == 150 ? v : 100;
         else if (!strcmp(k, "vsync")) s->vsync = v >= 1 && v <= 3 ? v : 1;
         else if (!strcmp(k, "lingua")) s->lingua = v == LINGUA_INGLESE ? LINGUA_INGLESE : LINGUA_ITALIANO;
     }
@@ -242,8 +244,8 @@ static void scrivi_impostazioni(const impostazioni_t *s) {
     fprintf(f, "scala_intera=%d\naspetto=%d\nsalta_intro=%d\ndebug=%d\n", s->intera,
             s->aspetto == ASPETTO_NTSC ? ASPETTO_PAL : s->aspetto, s->salta_intro, s->debug);
     fprintf(f, "sorgente=%d\nlingua=%d\ndisco=%s\n", s->sorgente, s->lingua, s->disco);
-    fprintf(f, "versione_tasti=%d\nzona_morta=%d\ncampo=%d\nformato_16_9=%d\nvsync=%d\n", VERSIONE_TASTI, s->zona_morta,
-            s->campo, s->formato, s->vsync);
+    fprintf(f, "versione_tasti=%d\nzona_morta=%d\ncampo=%d\nformato_16_9=%d\nzoom=%d\nvsync=%d\n", VERSIONE_TASTI, s->zona_morta,
+            s->campo, s->formato, s->zoom, s->vsync);
     for (int i = 0; i < AZ_NUMERO; i++)
         fprintf(f, "tasto%d=%d\npad%d=%d\n", i, s->ass.tasto[i], i, s->ass.pad[i]);
     fclose(f);
@@ -833,6 +835,18 @@ static void a_formato(int verso) {
     scrivi_impostazioni(&s_imp);
 }
 static int ok_formato(void) { return g_amiga_formato_possibile; }
+int g_amiga_zoom = 100, g_amiga_zoom_possibile;
+static void v_zoom(char *b, size_t n) {
+    if (s_imp.zoom <= 100) snprintf(b, n, "Zoom: %s  < >", s_imp.lingua == LINGUA_INGLESE ? "off" : "no");
+    else snprintf(b, n, "Zoom: %s  < >", s_imp.zoom == 125 ? "1.25x" : "1.5x");
+}
+static void a_zoom(int verso) {
+    int k = s_imp.zoom == 150 ? 2 : s_imp.zoom == 125 ? 1 : 0;
+    s_imp.zoom = 100 + 25 * ((k + (verso < 0 ? 2 : 1)) % 3);
+    g_amiga_zoom = s_imp.zoom;
+    scrivi_impostazioni(&s_imp);
+}
+static int ok_zoom(void) { return g_amiga_zoom_possibile; }
 /* il gioco puo' preparare l'immagine di un quadro e rimettere la memoria dopo averla disegnata */
 void (*g_amiga_prima_del_disegno)(void);
 void (*g_amiga_dopo_il_disegno)(void);
@@ -948,6 +962,7 @@ static void a_esci(int verso) { if (verso == 0) exit(0); }
 static const amiga_voce_menu_t s_voci_runner[] = {
     { v_schermo, a_schermo, ok_schermo },
     { v_formato, a_formato, ok_formato },
+    { v_zoom, a_zoom, ok_zoom },
     { v_vsync, a_vsync, NULL },
     { v_intero, a_intero, NULL },
     { v_finestra, a_finestra, ok_finestra },
@@ -1392,6 +1407,9 @@ int main(int argc, char **argv) {
         int f = atoi(getenv("AMIGA_FORMATO"));
         s_imp.formato = f >= 0 && f <= 2 ? f : 1;
     }
+    if (getenv("AMIGA_ZOOM")) s_imp.zoom = atoi(getenv("AMIGA_ZOOM"));   /* tests: 100, 125, 150 */
+    if (s_imp.zoom != 125 && s_imp.zoom != 150) s_imp.zoom = 100;
+    g_amiga_zoom = s_imp.zoom;
     g_amiga_formato_largo = formato_effettivo();
     /* Zool e' un gioco A1200: sempre la CPU veloce (niente voce nel menu ne' chiave in impostazioni.ini);
      * AMIGA_CPU=0 solo per le prove */

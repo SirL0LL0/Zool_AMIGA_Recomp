@@ -11,6 +11,7 @@
 #include "genesis_runtime.h"
 #include "amiga_hw.h"
 #include "amiga_codice.h"
+#include "zool_zoom.h"
 extern uint8_t *g_amiga_mem;
 extern uint32_t g_amiga_mem_size;
 
@@ -41,6 +42,7 @@ int zool_ecs_istruzione(uint32_t pc) {
     int zool_largo_aggancio(uint32_t pc);
     uint32_t zool_largo_buffer(uint32_t v);
     if (zool_largo_aggancio(pc)) return 1;               /* 16:9 (game/zool_spec.c) */
+    if (zool_zoom_aggancio(pc)) return 1;                /* zoom out (game/zool_zoom.c) */
     { int zool_record_aggancio(uint32_t); zool_record_aggancio(pc); }   /* il nome nei record */
     switch (pc) {
     /* 16:9: lea $72700,A0 (un tile cambiato): il buffer pulito e' altrove (dopo il lea, prima dell'adda) */
@@ -51,7 +53,10 @@ int zool_ecs_istruzione(uint32_t pc) {
     case 0x0075A6u:
         m68k_write16(0x1FFF00u, m68k_read16(0x2124u));
         m68k_write16(0x1FFF02u, m68k_read16(0x2126u));
+        m68k_write32(0x1FFF04u, m68k_read32(0x211Cu));    /* the map position too (game/zool_zoom.c) */
+        m68k_write32(0x1FFF08u, m68k_read32(0x2120u));
         return 0;
+    case 0x007850u: zool_zoom_scambio(); return 0;       /* the buffers are swapped */
     case 0x00FC06u: { void zool_salto_a_terra(void); zool_salto_a_terra(); return 0; }   /* salto da terra */
     case 0x019C5Au: case 0x01B086u: case 0x01B62Au:
         g_cpu.A[0] = zool_largo_buffer(g_cpu.A[0]);

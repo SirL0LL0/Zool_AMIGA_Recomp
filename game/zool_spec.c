@@ -16,6 +16,7 @@
 #include "game_spec.h"
 #include "amiga_debug.h"
 #include "amiga_hw.h"
+#include "zool_zoom.h"
 #include "amiga_paula.h"
 #include "amiga_ingressi.h"
 #include "amiga_stato.h"
@@ -466,6 +467,7 @@ static void scrivi_tabella(int largo) {
 
 static void stato_caricato(void);
 static void controlla_tabella(void) {
+    g_amiga_zoom_possibile = 1;
     g_amiga_stato_caricato = stato_caricato;              /* tutte le versioni passano di qui all'avvio */
     const largo_t *T = LG()->largo;
     for (int i = 0; i < LG()->n_largo; i++) {
@@ -487,7 +489,12 @@ static int lista_del_gioco(void) {
     uint32_t l = (uint32_t)amiga_hw_registro(0x80) << 16 | amiga_hw_registro(0x82);
     return l == LG()->lista || (LG()->lista_pausa && l == LG()->lista_pausa);
 }
-static int riga_del_gioco(int riga) { return s_tabella && riga >= LG()->riga_gioco && lista_del_gioco(); }
+static int riga_del_gioco(int riga) {
+    /* CD32: the background is not at a multiple of 80 bytes (the wide lines wrapped at the wrong place) */
+    extern uint32_t g_amiga_pf2_base;
+    if (zool_cd32()) g_amiga_pf2_base = m68k_read32(0x209F0) + 0x60000u;
+    return s_tabella && riga >= LG()->riga_gioco && lista_del_gioco();
+}
 
 /* il formato del runner, fuori dallo schermo di gioco (a fine quadro) */
 static void prendi_formato(void) {
@@ -832,6 +839,7 @@ static void prima_del_disegno(void) {
             }
             break;
         }
+    zool_zoom_foto_oggetti(1);
     chiama_fuori_tempo(ind->disegna_oggetti);
     s_dentro = 0;
     {   /* ZOOL_LOG_OGGETTI=1: quanti quadri di mezzo ridisegnati (prove) */
@@ -871,6 +879,7 @@ static void barra_larga(void) {
 
 static void dopo_il_disegno(void) {
     if (!senza("barra")) barra_larga();
+    zool_zoom_componi(s_rimetti);                          /* zoom out (game/zool_zoom.c) */
     if (!s_rimetti) return;
     memcpy(g_amiga_mem, s_copia_mem, g_amiga_mem_size);
     s_rimetti = 0;
@@ -895,7 +904,11 @@ void zool_oggetti_aggancio(int quale) {
             }
         }
         s_aspetta_scambio = 1;
-    } else if (quale == 1) s_aspetta_scambio = 0;
+    } else if (quale == 1) {
+        s_aspetta_scambio = 0;
+        if (!zool_ind()->senza_scambio) zool_zoom_scambio();     /* ECS: $7850, CD32 USA: $263EC */
+        zool_zoom_nascite();
+    }
     else if (!s_dentro) registra_oggetti();
 }
 void zool_installa_oggetti(void) {
@@ -904,9 +917,26 @@ void zool_installa_oggetti(void) {
 }
 
 
+/* per game/zool_zoom.c */
+int zool_schermo_di_gioco(void) { return s_in_gioco && lista_del_gioco(); }
+int zool_mappa_colonne(void) { return (int)mappa_colonne(); }
+uint32_t zool_buffer(int i) {
+    const zool_largo_t *L = LG();
+    return (L->base ? m68k_read32(L->base) : 0) + (s_tabella && L->buf_largo[0] ? L->buf_largo[i] : L->buf[i]);
+}
+void zool_tabella_riscrivi(void) { scrivi_tabella(s_tabella); }
+void zool_chiama(uint32_t addr) {
+    uint32_t d[8], a[8]; uint16_t sr = g_cpu.SR;
+    memcpy(d, g_cpu.D, sizeof d); memcpy(a, g_cpu.A, sizeof a);
+    chiama(addr);
+    memcpy(g_cpu.D, d, sizeof d); memcpy(g_cpu.A, a, sizeof a);
+    g_cpu.SR = sr;
+}
+
 static int agganci_largo(uint32_t pc) {
     const zool_largo_t *L = LG();
     if (pc == L->a_schermata) {              /* la schermata intera: comincia lo schermo di gioco */
+        zool_zoom_azzera();
         if (!s_in_gioco) {
             s_in_gioco = s_attesa_gioco = 1;
             if (s_formato != s_tabella) {
@@ -923,6 +953,7 @@ static int agganci_largo(uint32_t pc) {
         /* uscita dal gioco nello stesso quadro (ECS: un altro schermo che disegna oggetti): valori di sempre */
         if (s_tabella && !s_attesa_gioco && !lista_del_gioco()) scrivi_tabella(0);
         registra_oggetti();
+        zool_zoom_foto_oggetti(0);
         if (s_in_gioco && g_amiga_formato_possibile &&
             (g_amiga_formato_largo != 0) != (s_formato != 0)) cambia_formato_in_gioco();
         return 0;
@@ -1035,7 +1066,7 @@ static int prima_istruzione(uint32_t pc) {
     zool_frenata_aggancio(pc);                            /* niente inerzia (tutte le versioni) */
     if (zool_ecs()) return zool_ecs_istruzione(pc);
     if (zool_cd32()) return zool_cd32_istruzione(pc);
-    if (agganci_largo(pc)) return 1;
+    if (agganci_largo(pc) || zool_zoom_aggancio(pc)) return 1;
     zool_record_aggancio(pc);
     if (s_senza_smc < 0) s_senza_smc = getenv("ZOOL_SENZA_SMC") != NULL;
     if (s_senza_smc && (pc == 0xB82Cu || pc == 0x1AB98u || pc == 0x1ABA6u || pc == 0x1C4E2u)) return 0;
@@ -1050,7 +1081,7 @@ static int prima_istruzione(uint32_t pc) {
         if (amiga_stato_in_attesa()) amiga_stato_esegui();   /* savestate: qui lo stack del C e' sempre uguale */
         s_aspetta_scambio = 1;
         return 0;
-    case 0x006DB6u: s_aspetta_scambio = 0; return 0;     /* lo scambio dei buffer */
+    case 0x006DB6u: s_aspetta_scambio = 0; zool_zoom_scambio(); zool_zoom_nascite(); return 0;     /* lo scambio dei buffer */
     case 0x01AB98u:                          /* dopo addi.w #$64,D1 */
         g_cpu.D[1] = (g_cpu.D[1] & 0xFFFF0000u) | (uint16_t)(g_cpu.D[1] - FINESTRA_X + m68k_read16(0x1AB96u));
         return 0;
@@ -1093,6 +1124,7 @@ static int stato_possibile(void) { return zool_in_gioco(); }
 /* dopo il caricamento di uno stato (tutte le versioni): le costanti del formato in uso, anche quelle aggiunte alla
  * tabella del 16:9 dopo che lo stato e' stato salvato (la finestra della piattaforma che sale e scende) */
 static void stato_caricato(void) {
+    zool_zoom_azzera();
     if (zool_cd32()) { void zool_cd32_stato_caricato(void); zool_cd32_stato_caricato(); }
     if (!g_amiga_formato_possibile) return;
     int gioco = lista_del_gioco();                      /* fuori dalla schermata di gioco (bonus, pausa...) sempre stretta */

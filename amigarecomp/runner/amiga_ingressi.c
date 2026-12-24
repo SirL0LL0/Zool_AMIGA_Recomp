@@ -41,7 +41,7 @@ static const int s_codice_amiga[AZ_NUMERO] = { [AZ_OPZIONI] = 0x40 };
 static int tasto_del_gioco(int scancode, int giu) { (void)scancode; (void)giu; return 0; }
 
 void amiga_ingressi_default(amiga_associazioni_t *a) {
-    /* frecce (su salta), Ctrl fuoco, Alt salto, Spazio opzioni; joypad: croce, A fuoco, B (il secondo)
+    /* frecce, Ctrl fuoco, Alt salto, Spazio opzioni; joypad: croce, A fuoco, B (il secondo)
      * salto, Select opzioni */
     static const int tasti[AZ_NUMERO] = {
         SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
@@ -137,11 +137,23 @@ void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita) {
         s_era_giu[i] = giu[i];
     }
     for (int i = 0; i < AZ_NUMERO; i++) g_amiga_azione[i] = giu[i];
-    /* il salto su un pulsante del joypad: il "su" del joypad (croce e levetta) non salta piu'
-     * (si corre senza saltare per sbaglio); quello della tastiera resta */
-    int su_pad_spento = s_ass.pad[AZ_SALTO] != 0 && (!g_amiga_in_gioco || g_amiga_in_gioco());
-    if (su_pad_spento) giu[AZ_SU] = s_tasto_giu[AZ_SU];
+    /* walking levels: where the Jump action has its own button (gamepad) or key (keyboard), up on that device
+     * no longer jumps, so running never jumps by mistake */
+    int a_piedi = !g_amiga_in_gioco || g_amiga_in_gioco();
+    int su_pad_spento = s_ass.pad[AZ_SALTO] != 0 && a_piedi;
+    int su_tasto_spento = s_ass.tasto[AZ_SALTO] != 0 && g_amiga_filtro_salto && a_piedi;
+    if (su_pad_spento) giu[AZ_SU] = giu[AZ_SU] && s_tasto_giu[AZ_SU];
+    if (su_tasto_spento) giu[AZ_SU] = giu[AZ_SU] && !su_pad_spento && s_ass.pad[AZ_SU] && pad_attivo(s_ass.pad[AZ_SU]);
     int salto = giu[AZ_SALTO], verso = 0;
+    /* no key or button for Jump: up jumps, through the same filter as the Jump button: one press = one jump */
+    int su_salta = g_amiga_filtro_salto && g_amiga_in_gioco && g_amiga_in_gioco();
+    if (su_salta) {
+        int su = giu[AZ_SU];
+        for (int i = 0; i < 4 && !su && !su_pad_spento; i++)
+            if (s_pad[i]) { su = fuori_zona(SDL_GameControllerGetAxis(s_pad[i], SDL_CONTROLLER_AXIS_LEFTY)) < -16000; break; }
+        if (su) salto = 1;
+        giu[AZ_SU] = 0;
+    }
     if (g_amiga_filtro_salto) salto = g_amiga_filtro_salto(salto, giu[AZ_SU], &verso);
     st->su = giu[AZ_SU] || salto; st->giu = giu[AZ_GIU];
     st->sx = giu[AZ_SINISTRA]; st->dx = giu[AZ_DESTRA];
@@ -163,7 +175,7 @@ void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita) {
         st->pot_x = a_pot(ax);
         st->pot_y = a_pot((long)gas - freno - ay);
         if (!g_amiga_pad_analogico) {
-            if (ay < -16000 && !su_pad_spento) st->su = 1;
+            if (ay < -16000 && !su_pad_spento && !su_salta) st->su = 1;
             if (ay > 16000) st->giu = 1;
             if (ax < -16000) st->sx = 1;
             if (ax > 16000) st->dx = 1;

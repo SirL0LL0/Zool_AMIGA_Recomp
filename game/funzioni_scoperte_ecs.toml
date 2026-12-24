@@ -95,4 +95,5 @@ extra = [
   0x004C18,  # ritorno $004A20, quadro 1135
   0x004B10,  # ritorno $004C1C, quadro 1135
   0x004E30,  # ritorno $004D8C, quadro 1307
+  0x0153EC,  # ritorno $007830, quadro 2561
 ]

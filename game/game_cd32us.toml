@@ -123,3 +123,29 @@ kind = "game_hook"
 extra = [0x020000, 0x025C20, 0x02AB88,
          # le routine che il gioco scrive nell'operando del jsr a $2ABDE
          0x0353C8, 0x026BCC, 0x0271F2, 0x0280C0, 0x02B334, 0x02DCC8, 0x030494]
+
+# zoom out (game/zool_zoom.c): enemy scans at the edges of the screen, "near enough" test
+[[widescreen_site]]
+addr = 0x030620
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03065A
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x030696
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x0306B6
+kind = "game_hook"
+
+[[widescreen_site]]
+addr = 0x03B33E
+kind = "game_hook"
+
+# the buffers are swapped
+[[widescreen_site]]
+addr = 0x0263EC
+kind = "game_hook"

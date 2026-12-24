@@ -184,6 +184,8 @@ add_executable(ZoolRecomp
     "${CMAKE_BINARY_DIR}/codici_versioni.c"
     game/zool.rc
     game/zool_spec.c
+    game/zool_zoom.c
+    game/zool_cielo.c
     game/zool_debug.c
     game/zool_kit.c
     game/zool_dischi.c

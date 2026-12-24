@@ -10,6 +10,7 @@
  * l'aggancio a $6CAE lo cambia.
  * Le scelte stanno in trucchi.ini accanto all'eseguibile. */
 #include "zool_indirizzi.h"
+#include "zool_cielo.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,7 @@ static int s_inerzia_off;                             /* l'opzione INERTIA del g
 extern int g_zool_oggetti_50;                /* game/zool_spec.c */
 
 static void leggi(void) {
-    if (getenv("ZOOL_SENZA_TRUCCHI")) return;          /* il confronto con l'interprete: gioco originale */
+    if (getenv("ZOOL_SENZA_TRUCCHI")) { g_zool_cielo = 0; return; }          /* il confronto con l'interprete: gioco originale */
     FILE *f = fopen("trucchi.ini", "r");
     if (!f) return;
     char r[128];
@@ -38,6 +39,7 @@ static void leggi(void) {
         else if (sscanf(r, "tempo=%d", &v) == 1) s_tempo = v != 0;
         else if (sscanf(r, "mondo=%d", &v) == 1) s_mondo = v >= 0 && v < N_MONDI ? v : 0;
         else if (sscanf(r, "oggetti50=%d", &v) == 1) g_zool_oggetti_50 = v != 0;
+        else if (sscanf(r, "cielo24=%d", &v) == 1) g_zool_cielo = v != 0;
         else if (sscanf(r, "inerzia_off=%d", &v) == 1) s_inerzia_off = v != 0;
     }
     fclose(f);
@@ -46,8 +48,8 @@ static void leggi(void) {
 static void scrivi(void) {
     FILE *f = fopen("trucchi.ini", "w");
     if (!f) return;
-    fprintf(f, "energia=%d\nvite=%d\ntempo=%d\nmondo=%d\noggetti50=%d\ninerzia_off=%d\n", s_energia, s_vite, s_tempo,
-            s_mondo, g_zool_oggetti_50, s_inerzia_off);
+    fprintf(f, "energia=%d\nvite=%d\ntempo=%d\nmondo=%d\noggetti50=%d\ninerzia_off=%d\ncielo24=%d\n", s_energia, s_vite, s_tempo,
+            s_mondo, g_zool_oggetti_50, s_inerzia_off, g_zool_cielo);
     fclose(f);
 }
 
@@ -114,7 +116,11 @@ static void a_oggetti(int v) { (void)v; g_zool_oggetti_50 = !g_zool_oggetti_50; 
 
 static int ok_oggetti(void) { return zool_ind()->lista_oggetti != 0; }
 
+static void v_cielo(char *b, size_t n) { snprintf(b, n, "Cielo: %s", g_zool_cielo ? "sfumato a 24 bit" : "originale"); }
+static void a_cielo(int v) { (void)v; g_zool_cielo = !g_zool_cielo; scrivi(); }
+
 static const amiga_voce_menu_t s_voci[] = {
+    { v_cielo, a_cielo, NULL },
     { v_oggetti, a_oggetti, ok_oggetti },
     { v_energia, a_energia, NULL },
     { v_vite, a_vite, NULL },
@@ -125,6 +131,7 @@ static const amiga_voce_menu_t s_voci[] = {
 
 void zool_trucchi_avvia(void) {
     leggi();
+    zool_cielo_avvia();
     if (getenv("ZOOL_INERZIA_OFF")) s_inerzia_off = atoi(getenv("ZOOL_INERZIA_OFF")) != 0;   /* prove */
     if (zool_ind()->inerzia_off) m68k_write8(zool_ind()->inerzia_off, (uint8_t)(s_inerzia_off ? 1 : 0));
     amiga_menu_registra(0, s_voci, (int)(sizeof s_voci / sizeof s_voci[0]));

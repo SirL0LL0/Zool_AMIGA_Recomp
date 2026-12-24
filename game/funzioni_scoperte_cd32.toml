@@ -183,4 +183,13 @@ extra = [
   0x02D82E,  # ritorno $03736A, quadro 35704
   0x034BDE,  # ritorno $026312, quadro 41263
   0x035BD0,  # ritorno $026312, quadro 43997
+  0x024626,  # ritorno $000001, quadro 1135
+  0x0246A6,  # ritorno $000001, quadro 1135
+  0x024538,  # ritorno $000001, quadro 1135
+  0x0361DA,  # ritorno $026312, quadro 2278
+  0x03A5A0,  # ritorno $026312, quadro 1648
+  0x035C4E,  # ritorno $026312, quadro 2172
+  0x035D46,  # ritorno $026312, quadro 2232
+  0x037510,  # ritorno $026312, quadro 2214
+  0x037646,  # ritorno $026312, quadro 2288
 ]
