@@ -2,11 +2,13 @@
  * il font della finestra di debug (8x14: 40 colonne, 18 righe a 320x256).
  *
  * Comandi: frecce su/giu' o croce del joypad o mouse in verticale per
- * scegliere; Invio, A o clic sinistro per confermare; sinistra/destra per
- * cambiare un valore; Esc, F1, B, Start o clic destro per tornare al gioco. */
+ * scegliere; Invio, Spazio o il Fuoco scelto nel launcher (tasto o pulsante; A se
+ * il Fuoco non ha un pulsante) per confermare; sinistra/destra per cambiare un
+ * valore; Esc, Pausa, B (se non e' il Fuoco) o Start per tornare al gioco. */
 #include <stdio.h>
 #include <string.h>
 #include "amiga_menu.h"
+#include "amiga_ingressi.h"
 #include "font_debug.h"
 #include "game_spec.h"
 #include "amiga_hw.h"
@@ -50,6 +52,7 @@ int  amiga_menu_aperto(void) { return s_aperto; }
 void amiga_menu_apri(void) {
     s_aperto = 1;
     s_mouse_y = 0;
+    amiga_ingressi_apre_menu();
     if (s_scelta >= s_n || !attiva(s_scelta)) { s_scelta = s_n - 1; sposta(1); }
 }
 
@@ -66,6 +69,7 @@ static void conferma(int verso) {
 
 int amiga_menu_evento(const SDL_Event *ev) {
     if (!s_aperto) return 0;
+    int fuoco = amiga_ingressi_premuta(ev, AZ_FUOCO);
     switch (ev->type) {
     case SDL_KEYDOWN:
         switch (ev->key.keysym.sym) {
@@ -75,7 +79,7 @@ int amiga_menu_evento(const SDL_Event *ev) {
         case SDLK_RIGHT: conferma(1); break;
         case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!ev->key.repeat) conferma(0); break;
         case SDLK_ESCAPE: case SDLK_PAUSE: if (!ev->key.repeat) amiga_menu_chiudi(); break;
-        default: break;
+        default: if (fuoco) conferma(0); break;
         }
         return 1;
     case SDL_CONTROLLERBUTTONDOWN:
@@ -84,15 +88,18 @@ int amiga_menu_evento(const SDL_Event *ev) {
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: sposta(1); break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: conferma(-1); break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: conferma(1); break;
-        case SDL_CONTROLLER_BUTTON_A: conferma(0); break;
-        case SDL_CONTROLLER_BUTTON_B: case SDL_CONTROLLER_BUTTON_START:
-        case SDL_CONTROLLER_BUTTON_GUIDE: amiga_menu_chiudi(); break;
-        default: break;
+        case SDL_CONTROLLER_BUTTON_START: case SDL_CONTROLLER_BUTTON_GUIDE: amiga_menu_chiudi(); break;
+        case SDL_CONTROLLER_BUTTON_A: if (fuoco || !amiga_ingressi_ha_pulsante(AZ_FUOCO)) conferma(0); break;
+        case SDL_CONTROLLER_BUTTON_B: if (fuoco) conferma(0); else amiga_menu_chiudi(); break;
+        default: if (fuoco) conferma(0); break;
         }
         return 1;
     /* il mouse non comanda il menu (non c'e' un cursore): i suoi eventi si assorbono soltanto */
+    case SDL_CONTROLLERAXISMOTION:                          /* il Fuoco su un grilletto */
+        if (fuoco) conferma(0);
+        return 1;
     case SDL_MOUSEMOTION: case SDL_MOUSEWHEEL: case SDL_MOUSEBUTTONDOWN:
-    case SDL_KEYUP: case SDL_MOUSEBUTTONUP: case SDL_CONTROLLERBUTTONUP: case SDL_CONTROLLERAXISMOTION:
+    case SDL_KEYUP: case SDL_MOUSEBUTTONUP: case SDL_CONTROLLERBUTTONUP:
         return 1;
     }
     return 0;

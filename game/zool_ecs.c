@@ -58,6 +58,7 @@ int zool_ecs_istruzione(uint32_t pc) {
         return 0;
     case 0x007850u: zool_zoom_scambio(); return 0;       /* the buffers are swapped */
     case 0x00FC06u: { void zool_salto_a_terra(void); zool_salto_a_terra(); return 0; }   /* salto da terra */
+    case 0x00F9C8u: { int zool_parete_aggancio(uint32_t); return zool_parete_aggancio(pc); }          /* salto dalla parete */
     case 0x019C5Au: case 0x01B086u: case 0x01B62Au:
         g_cpu.A[0] = zool_largo_buffer(g_cpu.A[0]);
         return 0;

@@ -114,6 +114,25 @@ static int pad_attivo(int v) {
     return 0;
 }
 
+/* l'evento e' la pressione (non la ripetizione) di quell'azione, da tastiera o joypad: per il menu in gioco */
+static int s_asse_giu[AZ_NUMERO];
+int amiga_ingressi_premuta(const SDL_Event *ev, int az) {
+    int v = s_ass.pad[az];
+    if (ev->type == SDL_KEYDOWN) return !ev->key.repeat && s_ass.tasto[az] && (int)ev->key.keysym.scancode == s_ass.tasto[az];
+    if (ev->type == SDL_CONTROLLERBUTTONDOWN) return v && PAD_E_BOTTONE(v) && ev->cbutton.button == PAD_CODICE_BOTTONE(v);
+    if (ev->type == SDL_CONTROLLERAXISMOTION && PAD_E_ASSE(v) && ev->caxis.axis == PAD_CODICE_ASSE(v)) {
+        int prima = s_asse_giu[az];
+        s_asse_giu[az] = PAD_ASSE_POSITIVO(v) ? ev->caxis.value > 16000 : ev->caxis.value < -16000;
+        return s_asse_giu[az] && !prima;
+    }
+    return 0;
+}
+int amiga_ingressi_ha_pulsante(int az) { return s_ass.pad[az] != 0; }
+/* il menu si apre: un grilletto gia' premuto non e' una pressione nuova */
+void amiga_ingressi_apre_menu(void) {
+    for (int i = 0; i < AZ_NUMERO; i++) s_asse_giu[i] = PAD_E_ASSE(s_ass.pad[i]) && pad_attivo(s_ass.pad[i]);
+}
+
 /* il menu si e' chiuso: il pulsante (o il tasto) che l'ha chiuso e' ancora giu', e il gioco non deve
  * vederlo (col Salto su A, Zool salterebbe).  I tasti premuti nel menu non sono passati di qui. */
 void amiga_ingressi_dopo_menu(void) {
@@ -157,9 +176,6 @@ void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita) {
     if (g_amiga_filtro_salto) salto = g_amiga_filtro_salto(salto, giu[AZ_SU], &verso);
     st->su = giu[AZ_SU] || salto; st->giu = giu[AZ_GIU];
     st->sx = giu[AZ_SINISTRA]; st->dx = giu[AZ_DESTRA];
-    if (verso == 2) st->sx = 0;                              /* attaccato a destra: la sinistra non stacca */
-    else if (verso == -2) st->dx = 0;
-    else if (verso) { st->sx = verso < 0; st->dx = verso > 0; }   /* la direzione del salto prevale */
     st->fuoco = giu[AZ_FUOCO];
     st->mouse_sx = st->mouse_dx = 0;
     /* stick sinistro -> puntatore: oltre la zona morta, fino a ~6 pixel per quadro
@@ -190,6 +206,10 @@ void amiga_ingressi_quadro(amiga_stato_ingressi_t *st, int sensibilita) {
         st->mdy += s_resto_y / 100; s_resto_y %= 100;
         break;                                   /* il primo joypad muove il puntatore */
     }
+    /* dopo la levetta: vale anche per lei */
+    if (verso == 2) st->sx = 0;                              /* attaccato a destra: la sinistra non stacca */
+    else if (verso == -2) st->dx = 0;
+    else if (verso) { st->sx = verso < 0; st->dx = verso > 0; }   /* la direzione del salto prevale */
     if (g_amiga_pad_analogico) {
         if (st->su) st->pot_y = 255;
         if (st->giu) st->pot_y = 0;

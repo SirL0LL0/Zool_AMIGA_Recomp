@@ -2,8 +2,8 @@
  *
  * The game keeps drawing its own picture (4:3 or 16:9) exactly as before.  Around it this file draws the
  * rest of a larger view: tiles from the level map, objects from the game's object list, the background from
- * its bitplanes, with the colours of each line.  The view never leaves the map: near its edges the game's
- * picture moves inside the view instead.
+ * its bitplanes, with the colours of each line.  The view does not leave the map: near its edges the game's
+ * picture moves inside the view instead (but it follows the game into the pits below the last row).
  *
  * AGA and CD32 are the same engine at other addresses.  ECS: no background playfield, the sky is colour 9 of the
  * tiles (bands of 26 lines), the level starts on the first line and the score is made of sprites over the picture,
@@ -19,7 +19,10 @@
  * Near the edges of the map the view stops while the game's camera goes on: background and sky are drawn for the
  * camera the view would have there (virtual camera), so they stop with the level instead of sliding behind it.
  * Enemies: the game creates them one cell (32x32) line at a time as the camera scrolls, and drops them when
- * far from its own screen.  With the zoom both follow the edges of the view. */
+ * far from its own screen.  With the zoom both follow the edges of the view.
+ * Bosses: the camera stops where it is when the boss is created, and Zool cannot leave the game's own 320 pixels: a boss is
+ * created where the game would (otherwise the arena is another one), and during the fight the view closes on the
+ * game's picture, then opens again. */
 #include "zool_zoom.h"
 #include "zool_cielo.h"
 #include "amiga_hw.h"
@@ -47,27 +50,28 @@ typedef struct {
     uint32_t celle, nascita, scansioni[4];            /* map of the enemies, their creation, the scans at the edges */
     uint32_t vicino, vicino_n;                        /* "near enough" and its window */
     uint32_t finestre[4];                             /* rising platform and another object: their windows */
+    uint32_t fermo, tipi;                             /* byte: a boss holds the camera; long: table of the cell types */
 } dati_t;
 static const dati_t s_aga = {
     16, { 0x1A26, 0x1A2A, 0x1522, 0x151A, 0x151C, 0x1A2E, 0x1A30, 0, 0 },
     { 0x150C, 0x1510, 0x1526, 0x151E, 0x1520, 0x152A, 0x152C, 0, 0 },
     0x14F7, 0x1A42, 0x1A3E, 0x1B8C, 0x218CA, 0x2341C, 0x1C9CC, 0x25920, 0x218C2, 0x218C6, 0x9881, 0x231FC, 0x23164,
     0x1A62, 0x2122C, 0x257FE, 0x1B04, 0xF9E2, { 0xF954, 0xF978, 0xF8DE, 0xF918 }, 0x1AB8A, 0x1AB96,
-    { 0x1087A, 0x10888, 0x18056, 0x18064 },
+    { 0x1087A, 0x10888, 0x18056, 0x18064 }, 0x24D77, 0x1ED58,
 };
 static const dati_t s_cd32 = {
     16, { 0x209B4, 0x209B8, 0x20480, 0x20478, 0x2047A, 0x209BC, 0x209BE, 0, 0 },
     { 0x2046A, 0x2046E, 0x20484, 0x2047C, 0x2047E, 0x20488, 0x2048A, 0, 0 },
     0x20451, 0x209D0, 0x209CC, 0x20B1A, 0x42A5A, 0x4461C, 0x3D224, 0x46B20, 0x42A52, 0x42A56, 0x293FF, 0x443FC, 0x44360,
     0x209F0, 0x423B2, 0x469FE, 0x20A92, 0x30718, { 0x3065A, 0x3067A, 0x305E4, 0x3061E }, 0x3B302, 0x3B30C,
-    { 0x3158A, 0x31598, 0x38912, 0x38920 },
+    { 0x3158A, 0x31598, 0x38912, 0x38920 }, 0x45F77, 0x40310,
 };
 static const dati_t s_cd32us = {
     16, { 0x209B4, 0x209B8, 0x20480, 0x20478, 0x2047A, 0x209BC, 0x209BE, 0, 0 },
     { 0x2046A, 0x2046E, 0x20484, 0x2047C, 0x2047E, 0x20488, 0x2048A, 0, 0 },
     0x20451, 0x209D0, 0x209CC, 0x20B1A, 0x42A96, 0x44658, 0x3D260, 0x46B5C, 0x42A8E, 0x42A92, 0x29419, 0x44438, 0x4439C,
     0x209F0, 0x423EE, 0x46A3A, 0x20A92, 0x30754, { 0x30696, 0x306B6, 0x30620, 0x3065A }, 0x3B33E, 0x3B348,
-    { 0x315C6, 0x315D4, 0x3894E, 0x3895C },
+    { 0x315C6, 0x315D4, 0x3894E, 0x3895C }, 0x45FB3, 0x4034C,
 };
 /* ECS: camera and map position of the half step are copied past the first megabyte by game/zool_ecs.c ($75A6) */
 static const dati_t s_ecs = {
@@ -75,7 +79,7 @@ static const dati_t s_ecs = {
     { 0x1FFF04, 0x1FFF08, 0x14A6, 0x149E, 0x14A0, 0x1FFF00, 0x1FFF02, 0x1EE80, 0x1EE7E },
     0x1481, 0x2136, 0x2132, 0x2280, 0x22090, 0x23B7E, 0x1CBFE, 0x24E0C, 0x22088, 0x2208C, 0x96D4, 0x236A4, 0x23608,
     0, 0, 0, 0x21F8, 0xFFB2, { 0xFF24, 0xFF48, 0xFEAE, 0xFEE8 }, 0x1ADFE, 0x1AE0A,
-    { 0x10DD6, 0x10DE4, 0x183BA, 0x183C8 },
+    { 0x10DD6, 0x10DE4, 0x183BA, 0x183C8 }, 0x241BD, 0x1F576,
 };
 int zool_cd32_us(void);
 static const dati_t *D(void) { return zool_ecs() ? &s_ecs : zool_cd32_us() ? &s_cd32us : zool_cd32() ? &s_cd32 : &s_aga; }
@@ -214,15 +218,24 @@ static uint32_t s_centro[AMIGA_ALTEZZA_GIOCO][AMIGA_LARGHEZZA];
 static int limita(int v, int da, int a) { return a < da ? da : v < da ? da : v > a ? a : v; }
 
 /* the view in map pixels, for a camera (MX, MY).  Lines from BARRA on */
+#define CHIUSURA 50                                   /* frames to close the view on a boss */
+static int s_boss, s_chiusa;                          /* a boss holds the camera; 0 = open ... CHIUSURA = closed */
+static int zoom_ora(void) {                           /* the zoom of this frame */
+    int t = s_chiusa * 100 / CHIUSURA;
+    t = t * t * (300 - 2 * t) / 10000;                /* 0-100, slow at both ends */
+    return g_amiga_zoom - (g_amiga_zoom - 100) * t / 100;
+}
 static int s_dx, s_dy;                                /* how far the edges of the map moved the view */
-static void rettangolo(int mx, int my, int *vx, int *vy, int *vw, int *vh) {
+static void rettangolo(int zoom, int mx, int my, int *vx, int *vy, int *vw, int *vh) {
     int cw = AMIGA_LARGHEZZA_GIOCO + 2 * g_amiga_largo, ch = s_alto - BARRA;
-    *vw = (cw * g_amiga_zoom / 100) & ~7;
-    *vh = s_alto * g_amiga_zoom / 100 - BARRA;
+    *vw = (cw * zoom / 100) & ~1;
+    *vh = s_alto * zoom / 100 - BARRA;
     /* two thirds of the extra lines above: below the ground the maps have gaps nobody was meant to see */
     int ux = mx - g_amiga_largo - (*vw - cw) / 2, uy = my + BARRA - (*vh - ch) * 2 / 3;
     *vx = limita(ux, 0, zool_mappa_colonne() * 16 - *vw);
     *vy = limita(uy, 0, (int)m68k_read32(D()->w) * 16 - *vh);
+    /* some pits go below the last row of the map (the game reads on, into the next column): the view follows its picture */
+    if (*vy < my + s_alto - *vh) *vy = my + s_alto - *vh;
     s_dx = *vx - ux; s_dy = *vy - uy;
 }
 
@@ -232,7 +245,7 @@ static void disegna_tile(int vx, int vy, int vw, int vh) {
     memset(s_pf1, 0, sizeof s_pf1);
     for (int c = vx >> 4; c <= (vx + vw - 1) >> 4; c++)
         for (int r = vy >> 4; r <= (vy + vh - 1) >> 4; r++) {
-            if (c < 0 || c >= nc || r < 0 || r >= (int)w) continue;
+            if (c < 0 || c >= nc || r < 0 || c * (int)w + r >= nc * (int)w) continue;   /* r >= w: see rettangolo */
             const uint8_t *g = g_amiga_mem + grafica + m68k_read8(mappa + (uint32_t)c * w + (uint32_t)r) * 128u;
             for (int y = 0; y < 16; y++, g += 8) {
                 int py = r * 16 + y - vy;
@@ -365,6 +378,9 @@ void zool_zoom_componi(int mezzo) {
     }
     s_alto = limita(amiga_hw_altezza_visibile(), 64, AMIGA_ALTEZZA_GIOCO);
     if (!zool_zoom_attivo()) return;
+    if (s_boss && s_chiusa < CHIUSURA) s_chiusa++;
+    if (!s_boss && s_chiusa > 0) s_chiusa--;
+    if (zoom_ora() <= 100) return;
     const dati_t *d = D();
     vista_t v;
     if (!trova_vista(&v, mezzo)) {
@@ -377,7 +393,7 @@ void zool_zoom_componi(int mezzo) {
     }
     int L = g_amiga_largo, cw = AMIGA_LARGHEZZA_GIOCO + 2 * L;
     int vx, vy, vw, vh;
-    rettangolo(v.mx, v.my, &vx, &vy, &vw, &vh);
+    rettangolo(zoom_ora(), v.mx, v.my, &vx, &vy, &vw, &vh);
     if (vw > AMIGA_LARGHEZZA || vh + BARRA > AMIGA_ALTEZZA) return;
     disegna_tile(vx, vy, vw, vh + 1);
     disegna_oggetti(&v, mezzo ? 2 : v.foto, vx, vy, vw, vh + 1);
@@ -397,7 +413,7 @@ void zool_zoom_componi(int mezzo) {
         if (!r) r = prima;
         uint32_t *out = fb + (y + BARRA) * AMIGA_LARGHEZZA;
         int py = y + (sy - BARRA >= giro);
-        if (py + vy >= altezza) py = altezza - 1 - vy;
+        if (vy + vh <= altezza && py + vy >= altezza) py = altezza - 1 - vy;
         int riga_gioco = sy >= BARRA && sy < s_alto, sx0 = vx - v.mx;
         uint32_t vuoto = cielo(&v, s_dy, sy - s_dy, r->tavolozza[0], g_zool_cielo);
         uint8_t fondo[AMIGA_LARGHEZZA], fondo_gioco[AMIGA_LARGHEZZA];
@@ -466,23 +482,96 @@ static int leggi_lista(uint32_t *a, int n) {
 }
 
 static struct { int c0, c1, r0, r1, valido; } s_celle;       /* cells already scanned (32x32) */
+/* where the view would be without the edges of the map (cells), and the game's own camera, at the previous scan */
+static struct { int c0, c1, r0, r1; } s_libera;
+static vista_t s_camera;
+static struct { int c, r; } s_attesa[8];                     /* bosses in the view, not yet to be created */
+static int s_n_attesa;
+
+/* object types: the same in every version */
+#define MARTELLO 0x81                 /* the hammer that raises the platform: without it the level cannot go on */
+static int tipo_cella(uint32_t cella) {
+    uint32_t t = m68k_read32(m68k_read32(D()->tipi) + (m68k_read8(cella) & 0x3Fu) * 4u);
+    return t + 8 < g_amiga_mem_size ? m68k_read8(t + 8) : 0;
+}
+static int e_boss(uint32_t cella) {                          /* the six bosses */
+    switch (tipo_cella(cella)) {
+        case 0x18: case 0x4C: case 0x86: case 0x87: case 0x8A: case 0x8B: return 1;
+    }
+    return 0;
+}
+/* would the game's own scans (AGA $F978 and the others) have reached this cell? */
+static int nella_zona_del_gioco(const vista_t *v, int c, int r) {
+    int w = (int)m68k_read32(D()->w), c0 = (int)(v->pos / (uint32_t)w) / 2, r0 = (int)v->riga / 2;
+    int destra = zool_cd32() && !g_amiga_largo ? 10 : 12;
+    return c >= c0 - 2 && c <= c0 + destra && r >= r0 - 2 && r <= r0 + 11;
+}
+
 void zool_zoom_azzera(void) {
     s_celle.valido = 0;
+    s_n_attesa = 0;
+    s_boss = m68k_read8(D()->fermo) != 0;
+    s_chiusa = s_boss ? CHIUSURA : 0;
     memset(s_nato, 0, sizeof s_nato);
     if (m68k_read32(D()->w)) leggi_vista(&s_scambio, 0);     /* also after loading a state */
+}
+
+static void nasci(uint32_t a, int c, int r) {              /* the game creates the enemy of a cell */
+    uint32_t salva = g_cpu.A[4];
+    g_cpu.A[4] = a;
+    uint32_t prima[128], dopo[128];
+    int np = leggi_lista(prima, 128);
+    zool_chiama(D()->nascita);
+    g_cpu.A[4] = salva;
+    int nd = leggi_lista(dopo, 128);
+    for (int i = 0; i < nd; i++) {
+        int vecchio = 0;
+        for (int j = 0; j < np && !vecchio; j++) vecchio = prima[j] == dopo[i];
+        if (!vecchio) s_nato[POSTO(dopo[i])] = g_os_quadri;
+    }
+    if (getenv("ZOOL_ZOOM_PROVA"))
+        fprintf(stderr, "[zoom] q%llu cell %d,%d type $%02X %s\n", (unsigned long long)g_os_quadri, c, r,
+                m68k_read8(a) & 0x3F, m68k_read8(a) & 0x80 ? "born" : "NOT born");
+}
+
+static void boss_in_attesa(void) {                    /* at the game's own scans: the camera has just moved by a cell */
+    vista_t v;
+    leggi_vista(&v, 0);
+    for (int i = 0; i < s_n_attesa; i++) {
+        int c = s_attesa[i].c, r = s_attesa[i].r;
+        if (!nella_zona_del_gioco(&v, c, r)) continue;
+        s_attesa[i--] = s_attesa[--s_n_attesa];
+        uint32_t a = m68k_read32(D()->celle) + (uint32_t)(c * (int)(m68k_read32(D()->w) / 2) + r);
+        if (!(m68k_read8(a) & 0x80)) nasci(a, c, r);
+    }
+}
+
+/* An enemy killed comes back when its cell leaves the scanned area and enters it again.  At the edges of the map the view
+ * stands still and may hold a cell for good, where the game would have scrolled it away: there the cell counts as gone when
+ * it is out of the view as it would be without the edge.  The hammer comes back at the latest where the game does it. */
+static int rinasce(const vista_t *v, uint32_t a, int c, int r, int c0, int c1, int r0, int r1, int visibile) {
+    int entra = c >= c0 && c <= c1 && r >= r0 && r <= r1 &&
+                !(c >= s_libera.c0 && c <= s_libera.c1 && r >= s_libera.r0 && r <= s_libera.r1);
+    if (tipo_cella(a) == MARTELLO)
+        return entra || (nella_zona_del_gioco(v, c, r) && !nella_zona_del_gioco(&s_camera, c, r));
+    return entra && !visibile;
 }
 
 void zool_zoom_nascite(void) {
     static int piattaforme;
     if (!zool_zoom_attivo()) {
         s_celle.valido = 0;
+        s_boss = s_chiusa = 0;
         if (piattaforme) { piattaforme = 0; zool_tabella_riscrivi(); }
         return;
     }
+    int boss = m68k_read8(D()->fermo) != 0;
+    if (s_boss && !boss) s_celle.valido = 0;                 /* the enemies dropped during the fight */
+    s_boss = boss;
     vista_t v;
     int vx, vy, vw, vh;
     leggi_vista(&v, 0);
-    rettangolo(v.mx, v.my, &vx, &vy, &vw, &vh);
+    rettangolo(g_amiga_zoom, v.mx, v.my, &vx, &vy, &vw, &vh);
     /* the rising platform (AGA $10878) and another object ($18054) have their own window around the camera */
     piattaforme = 1;
     int a_sx = v.mx - vx - 17 + 100, a_dx = vx + vw - v.mx + 17 - 320 + 100;
@@ -493,39 +582,37 @@ void zool_zoom_nascite(void) {
     int w2 = (int)m68k_read32(D()->w) / 2, nc = zool_mappa_colonne() / 2;
     int c0 = limita((vx - MARGINE) >> 5, 0, nc - 1), c1 = limita((vx + vw + MARGINE) >> 5, 0, nc - 1);
     int r0 = limita((vy - MARGINE) >> 5, 0, w2 - 1), r1 = limita((vy + vh + MARGINE) >> 5, 0, w2 - 1);
+    int lx = vx - s_dx, ly = vy - s_dy;                      /* the view without the edges of the map */
+    int l0 = (lx - MARGINE) >> 5, l1 = (lx + vw + MARGINE) >> 5, m0 = (ly - MARGINE) >> 5, m1 = (ly + vh + MARGINE) >> 5;
+    if (!s_celle.valido) s_n_attesa = 0;
     for (int c = c0; c <= c1; c++)
         for (int r = r0; r <= r1; r++) {
-            if (s_celle.valido && c >= s_celle.c0 && c <= s_celle.c1 && r >= s_celle.r0 && r <= s_celle.r1) continue;
             uint32_t a = m68k_read32(D()->celle) + (uint32_t)(c * w2 + r);
             if (!(m68k_read8(a) & 0x3F) || (m68k_read8(a) & 0x80)) continue;
-            uint32_t salva = g_cpu.A[4];
-            g_cpu.A[4] = a;
-            uint32_t prima[128], dopo[128];
-            int np = leggi_lista(prima, 128);
-            zool_chiama(D()->nascita);
-            g_cpu.A[4] = salva;
-            int nd = leggi_lista(dopo, 128);
-            for (int i = 0; i < nd; i++) {
-                int vecchio = 0;
-                for (int j = 0; j < np && !vecchio; j++) vecchio = prima[j] == dopo[i];
-                if (!vecchio) s_nato[POSTO(dopo[i])] = g_os_quadri;
+            if (s_celle.valido && c >= s_celle.c0 && c <= s_celle.c1 && r >= s_celle.r0 && r <= s_celle.r1) {
+                int visibile = c * 32 + 48 > vx && c * 32 - 16 < vx + vw && r * 32 + 48 > vy && r * 32 - 32 < vy + vh;
+                if (!rinasce(&v, a, c, r, l0, l1, m0, m1, visibile)) continue;
             }
-            if (getenv("ZOOL_ZOOM_PROVA"))
-                fprintf(stderr, "[zoom] q%llu cell %d,%d type $%02X %s\n", (unsigned long long)g_os_quadri, c, r,
-                        m68k_read8(a) & 0x3F, m68k_read8(a) & 0x80 ? "born" : "NOT born");
+            if (e_boss(a) && !nella_zona_del_gioco(&v, c, r)) {
+                if (s_n_attesa < 8) { s_attesa[s_n_attesa].c = c; s_attesa[s_n_attesa++].r = r; }
+                continue;
+            }
+            nasci(a, c, r);
         }
     s_celle.c0 = c0; s_celle.c1 = c1; s_celle.r0 = r0; s_celle.r1 = r1; s_celle.valido = 1;
+    s_libera.c0 = l0; s_libera.c1 = l1; s_libera.r0 = m0; s_libera.r1 = m1;
+    s_camera = v;
 }
 
 int zool_zoom_aggancio(uint32_t pc) {
     if (!zool_zoom_attivo()) return 0;
     const dati_t *d = D();
-    for (int i = 0; i < 4; i++) if (pc == d->scansioni[i]) return 1;     /* the game's own scans, at its edges */
-    if (pc == d->vicino) {                            /* D0 = 0: the object at A6 is near enough */
+    for (int i = 0; i < 4; i++) if (pc == d->scansioni[i]) { boss_in_attesa(); return 1; }     /* the game's own scans, at its edges */
+    if (pc == d->vicino && !s_boss) {                            /* D0 = 0: the object at A6 is near enough */
         vista_t v;
         int vx, vy, vw, vh;
         leggi_vista(&v, 0);
-        rettangolo(v.mx, v.my, &vx, &vy, &vw, &vh);
+        rettangolo(g_amiga_zoom, v.mx, v.my, &vx, &vy, &vw, &vh);
         int mx = m68k_read16(d->vicino_n) >= 0xFA ? 250 : 100, my = 150;
         if (mx <= MARGINE + 32) mx = MARGINE + 32;
         int x = (int16_t)m68k_read16(g_cpu.A[6]) - v.cam_x + v.mx, y = (int16_t)m68k_read16(g_cpu.A[6] + 2) - v.cam_y + v.my - (16 - BARRA);

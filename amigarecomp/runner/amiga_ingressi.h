@@ -48,6 +48,10 @@ extern int (*g_amiga_in_gioco)(void);
 extern int g_amiga_nel_menu;
 /* alla chiusura del menu: cio' che e' ancora premuto non conta finche' non si rilascia */
 void amiga_ingressi_dopo_menu(void);
+/* il menu in gioco usa il tasto e il pulsante scelti nel launcher: 1 se l'evento e' la pressione dell'azione az */
+int  amiga_ingressi_premuta(const SDL_Event *ev, int az);
+int  amiga_ingressi_ha_pulsante(int az);
+void amiga_ingressi_apre_menu(void);
 /* le azioni premute nell'ultimo quadro (indici AZ_*): per i giochi che leggono un joypad a piu' pulsanti */
 extern int g_amiga_azione[];
 

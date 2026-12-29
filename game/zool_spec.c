@@ -654,11 +654,13 @@ int zool_frenata_aggancio(uint32_t pc) {
 }
 
 static int zool_parete(void) { return m68k_read8(zool_ind()->parete) != 0; }
-/* lato della parete: 1 a destra, -1 a sinistra */
-static int zool_lato_parete(void) { return m68k_read16(zool_ind()->fotogramma) <= 0x30 ? 1 : -1; }
+/* lato della parete: 1 a destra, -1 a sinistra.  E' il byte che usa il salto dalla parete del gioco: dal fotogramma
+ * il lato era sbagliato quando Zool sulla parete ne mostra un altro (mentre spara) */
+static int zool_lato_parete(void) { return m68k_read8(zool_ind()->verso_destra) ? 1 : -1; }
 
 /* stato: 0 libero, 1 salto, 2 aspetta il rilascio, 3 premuto in aria: aspetta la parete; salito: il salto e' partito */
 static int s_salto_stato, s_salto_salito;
+static int s_salto_via;                /* salto dalla parete: la direzione da dare (0 = non e' un salto dalla parete) */
 
 /* Il pulsante Salto e il su del joypad spento valgono solo nei livelli a piedi: nel livello bonus (mondo 6,
  * la navicella) il su della croce muove in su come nel gioco originale, e il pulsante passa com'e'. */
@@ -668,7 +670,7 @@ static int filtro_salto(int premuto, int su, int *verso);
 int zool_filtro_salto(int premuto, int su, int *verso) { return filtro_salto(premuto, su, verso); }   /* CD32 */
 
 static int filtro_salto(int premuto, int su, int *verso) {
-    static int y_prima, via, x_parete, quadri, attesa, su_prima;
+    static int y_prima, x_parete, quadri, attesa, su_prima;
     /* stato: 0 libero, 1 salto, 2 aspetta il rilascio, 3 premuto in aria: aspetta la parete */
     if (!zool_salto_attivo()) { s_salto_stato = 0; return premuto; }
     int parete = zool_parete();
@@ -691,7 +693,7 @@ static int filtro_salto(int premuto, int su, int *verso) {
     if (s_salto_stato == 0) {
         if (s_zool_aria && !parete) { s_salto_stato = 3; attesa = 0; return 0; }   /* in aria: vale solo per la parete */
         s_salto_stato = 1; s_salto_salito = 0; y_prima = y;
-        via = parete ? -zool_lato_parete() : 0;          /* dalla parete: verso il lato opposto */
+        s_salto_via = parete ? -zool_lato_parete() : 0;          /* dalla parete: verso il lato opposto */
         x_parete = x; quadri = 0;
     }
     if (s_salto_stato == 1) {
@@ -699,8 +701,8 @@ static int filtro_salto(int premuto, int su, int *verso) {
         int scende = y > y_prima;
         y_prima = y;
         if (s_salto_salito && scende) { s_salto_stato = 2; return 0; }   /* in discesa: basta, niente salto a ripetizione */
-        if (via && (abs(x - x_parete) >= 8 || ++quadri > 10)) via = 0;   /* staccato: comanda il giocatore */
-        *verso = via;
+        if (s_salto_via && (abs(x - x_parete) >= 8 || ++quadri > 10)) s_salto_via = 0;   /* staccato: comanda il giocatore */
+        *verso = s_salto_via;
         return 1;
     }
     if (parete) *verso = 2 * zool_lato_parete();
@@ -720,6 +722,20 @@ void zool_salto_a_terra(void) {
         s_salto_stato = 2;
         if (getenv("ZOOL_LOG_SALTO")) fprintf(stderr, "[salto] q%llu atterrato salendo: niente salto\n", (unsigned long long)g_os_quadri);
     }
+}
+
+/* Il salto dalla parete del gioco (AGA $F3D6, ECS $F9BE): Zool attaccato salta appena c'e' la direzione opposta.
+ * Col pulsante tenuto dal salto con cui e' arrivato sulla parete la direzione passava (il salto e' ancora in corso)
+ * e Zool si staccava senza una nuova pressione: qui, se il pulsante e' giu' ma il salto non e' cominciato sulla
+ * parete, la direzione non si vede: serve una pressione nuova.  Col pulsante libero (e nella demo) decide il filtro. */
+static void zool_salto_dalla_parete(void) {
+    const zool_indirizzi_t *ind = zool_ind();
+    if (s_salto_stato == 0 || (s_salto_stato == 1 && s_salto_via)) return;
+    m68k_write8(m68k_read8(ind->verso_destra) ? ind->dir_sx : ind->dir_dx, 0);
+}
+int zool_parete_aggancio(uint32_t pc) {
+    if (zool_ind()->salto_parete && pc == zool_ind()->salto_parete) zool_salto_dalla_parete();
+    return 0;
 }
 
 /* nello schermo di gioco (per i trucchi) */
@@ -1077,6 +1093,7 @@ static int prima_istruzione(uint32_t pc) {
     case 0x007CC8u: musica_titolo(); return 0;           /* il titolo: di nuovo il brano nelle opzioni */
     case 0x009DCCu: opzione_brano(); return 0;           /* opzioni: solo i brani */
     case 0x00F61Eu: zool_salto_a_terra(); return 0;      /* salto da terra: non ripartire atterrando */
+    case 0x00F3E0u: zool_salto_dalla_parete(); return 0;
     case 0x006DB0u:                                      /* il giro dopo e' pronto (oggetti a 50) */
         if (amiga_stato_in_attesa()) amiga_stato_esegui();   /* savestate: qui lo stack del C e' sempre uguale */
         s_aspetta_scambio = 1;

@@ -2,7 +2,7 @@
 
 Note per Claude, iniziate il 07/12/2026. Rispondi in italiano. Nel repository solo inglese (commit, README, note delle release): commit brevi, senza prefissi.
 Repository: https://github.com/SirL0LL0/Zool_AMIGA_Recomp (pubblico), release v1.0 del 10/12/2026 (zip win64: exe, SDL2.dll, assets, README.txt).
-Ultima release: v1.4 del 17/12/2026.
+Ultima release: v1.5 del 29/12/2026 (zoom, cielo a 24 bit, salto da tastiera, menu; ECS finito dall'utente).
 
 ## Cos'e'
 Port per ricompilazione statica di **Zool AGA** (A1200, 2 floppy: lo dicono la lista copper del gioco, con
@@ -419,7 +419,7 @@ stato la foto e' la memoria dello stato (un salvataggio gia' rovinato resta tale
 sempre $F000, il canale lo spegne il VBlank ($2CC06 EU) dopo i quadri della tabella $44400 (LC, PER, VOL, quadri; suono = D0*10,
 routine $2C9C4).  Prove: AMIGA_AUDIO_LOG=file con AMIGA_AUDIO_LOG_REG=1 (scritture e spegnimenti), ZOOL_SENZA_CD=1 (solo Paula),
 ZOOL_LOG_OS stampa anche le Read (indirizzo, byte).  Area finita: EU $423D8, US $42414.
-**Zoom out (23/12, issue 1 della repo; non committato; nato per l'AGA, gli indirizzi qui sono i suoi)**: game/zool_zoom.c.  Voce "Zoom" del menu in gioco (no, 1.25x, 1.5x;
+**Zoom out (23/12, issue 1 della repo, commit 4c55a64; nato per l'AGA, gli indirizzi qui sono i suoi)**: game/zool_zoom.c.  Voce "Zoom" del menu in gioco (no, 1.25x, 1.5x;
 `zoom` = 100/125/150 in impostazioni.ini, `AMIGA_ZOOM` nelle prove), anche in 4:3, non nel bonus.  Il gioco
 disegna come sempre; dopo il disegno (dopo_il_disegno) si compone una vista piu' grande (624x384 a 1.5x; framebuffer ora 640x384) con il
 quadro del gioco dentro e attorno tile (mappa), oggetti (lista $1B8C, foto a ogni $BA1C per buffer) e sfondo, coi registri di ogni riga
@@ -440,10 +440,34 @@ copper (2 nella maschera degli sprite) e va in cima e in fondo alla vista.  Posi
 Prove: build/zoom/prova_v.sh e giro_v.sh (ignorati da git).
 Corretti intanto: CD32 16:9, una striscia del fondale sbagliata (non e' a un multiplo di 80 byte: g_amiga_pf2_base); CD32 USA, i nemici a 50 non
 si vedevano (scambia i buffer a fine ciclo, $263EC, come l'ECS: senza_scambio).
-Da fare: voce nel launcher, sprite oltre il quadro del gioco, boss.
+Fosse sotto l'ultima riga della mappa (area 1.2, le spine): il gioco non ha un limite in basso e legge la colonna seguente; la vista lo segue
+(rettangolo in zool_zoom.c: il quadro del gioco sta sempre dentro la vista).
+**Zoom e boss (24/12)**: un boss ferma la telecamera ($24D77 AGA, $241BD ECS, $45F77 CD32, $45FB3 US) appena creato, e Zool resta nei 320 pixel del
+gioco: creato prima, l'arena era un'altra (colonna 383 invece di 392 nel mondo 1).  I sei boss (tipo oggetto $18 $4C $86 $87 $8A $8B, uguali in tutte le
+versioni; tabella dei tipi di cella $1ED58) nascono dove li creerebbe il gioco (boss_in_attesa, chiamata dalle sue scansioni); durante lo scontro la vista
+si chiude in 50 quadri sul quadro del gioco e poi si riapre (s_chiusa).  Un salvataggio fatto prima con il boss gia' nato tiene l'arena sbagliata.
+Prove: build/zoom/bossi.py (boss messo vicino all'inizio in ogni mondo e versione: colonna di blocco con e senza zoom).
+Da fare: voce nel launcher, sprite oltre il quadro del gioco.
 **Cielo a 24 bit (23/12, tutte le versioni)**: game/zool_cielo.c (da z2_sky.c di Zool 2): legge la lista copper a inizio quadro e sfuma riga
 per riga i colori che cambiano a bande (g_amiga_colori_inizio/g_amiga_colori_riga nel runner).  Voce "Cielo" nel menu, `cielo24` in
 trucchi.ini, di partenza acceso; `ZOOL_CIELO=0/1` nelle prove, spento con ZOOL_SENZA_TRUCCHI.
 **Salto da tastiera (24/12)**: come sul joypad: nei livelli a piedi, se il Salto ha un tasto (di partenza Alt), il su della tastiera non
 salta piu' (nemmeno dalla parete).  Senza un tasto per il Salto il su salta, passando dal filtro: una pressione = un salto.  AGA ed ECS; nel
 CD32 il su non ha mai saltato.  Nel bonus il su muove la navicella.
+**Parete e salto tenuto (25/12)**: arrivando su una parete col Salto ancora tenuto (stato 1 del filtro) la direzione opposta staccava Zool
+senza una nuova pressione.  Aggancio dentro il salto dalla parete del gioco (AGA $F3E0, ECS $F9C8: `salto_parete`; il CD32 salta solo col
+rosso): col pulsante giu' la direzione passa solo se la pressione e' cominciata sulla parete.  Il lato della parete ora e' il byte del gioco
+(`verso_destra`, AGA $1E486), non piu' il fotogramma; il filtro vale anche per la levetta.  Prove: build/zoom/parete.sh.
+**Menu in gioco, tasto di conferma (25/12)**: il Fuoco scelto nel launcher (tasto, pulsante o grilletto; amiga_ingressi_premuta).  A conferma
+solo se e' il Fuoco o se il Fuoco non ha un pulsante, B chiude se non e' il Fuoco.  Prova: build/zoom/menu_prova.c.
+**Melodie del mondo della musica**: suonate sui tasti del pianoforte (tabella ECS $23B41, oggetto tipo $43) fanno comparire una nota grigia con
+la maniglia, stessa grafica per tre oggetti diversi: tipo $52 teletrasporto (si tocca), $44 vita (va colpita: diventa "1up" che sale), $3F
+trasporto (ci si attacca e porta su).  La quarta melodia ($23B54) porta al bonus.  Uguale in tutte le versioni: non e' un errore se alla nota
+tipo $44 non ci si attacca.
+Tasti (luci) da sinistra: 0 rosso scuro, 1 rosso, 2 arancione, 3 giallo, 4 verde, 5 celeste, 6 blu, 7 nero, 8 grigio, 9 bianco.  Ogni pianoforte ha le sue
+melodie (oggetti $43 sulla mappa): ECS 2.2, pianoforte a x 1360 y 591 = 1-3-5-6 (trasporto); pianoforte a x 3408 y 975 = 0-2-4-6 (vita) e
+0-3-1-2-4 (teletrasporto).  Un tasto sbagliato toccato fa ricominciare.  Suonata davvero con zoom 1.5x: la nota compare e porta su Zool (build/zoom/suona.sh).
+**Zoom, nemici uccisi che non tornavano (29/12)**: il martello (oggetto tipo $81, uguale in tutte le versioni; batte la piattaforma a molla del mondo 6)
+ucciso con lo zoom non rinasceva: vicino al bordo della mappa la vista e' ferma e la sua cella non ne usciva mai.  Ora (rinasce in zool_zoom.c) una cella
+con il nemico morto conta come uscita quando e' fuori dalla vista senza il limite dei bordi (vx - s_dx); al rientro il nemico rinasce solo se non si
+vede.  Il martello rinasce comunque dove lo ricreerebbe il gioco, anche in vista.  Prove: build/zoom/martello.sh (dal salvataggio ECS), martelli.py, m2.py.

@@ -86,7 +86,7 @@ machine it only shows a warning).
 - **Widescreen 16:9** (416 pixels instead of 320) in all versions, switchable in the launcher or in the
   in-game menu while playing: 4:3, 16:9 or **adaptive** (16:9 on a wide monitor, 4:3 on a 4:3 one).
 - **Zoom out** (in-game menu: 1.25x or 1.5x): more of the level around the original picture, in all versions, in
-  4:3 and 16:9. The bonus level stays unzoomed.
+  4:3 and 16:9. The bonus level stays unzoomed; boss fights close in on the original arena.
 - **24-bit sky** (option, on by default): the sky bands are drawn as a smooth gradient.
 - **50 fps enemies**: the game scrolls at 50 frames per second but draws the enemies at 25; they can be drawn
   at 50 too (option, on by default).

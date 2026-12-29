@@ -44,4 +44,17 @@ extra = [
   0x017996,  # ritorno $007162, quadro 4437
   0x016A7E,  # ritorno $007162, quadro 4641
   0x017BD4,  # ritorno $007162, quadro 4617
+  0x014B6C,  # ritorno $007162, quadro 4195
+  0x018A16,  # ritorno $007162, quadro 4199
+  0x0192AC,  # ritorno $007162, quadro 4199
+  0x018252,  # ritorno $007162, quadro 4245
+  0x0188B8,  # ritorno $0186D8, quadro 4245
+  0x0189AA,  # ritorno $0186DC, quadro 4245
+  0x0196D6,  # ritorno $007162, quadro 4265
+  0x019F06,  # ritorno $0189D6, quadro 4245
+  0x019F2A,  # ritorno $019A7C, quadro 4323
+  0x015F66,  # ritorno $007162, quadro 4325
+  0x0188DC,  # ritorno $0188CE, quadro 4379
+  0x0189D0,  # ritorno $0189C2, quadro 4245
+  0x017DBA,  # ritorno $007162, quadro 4047
 ]

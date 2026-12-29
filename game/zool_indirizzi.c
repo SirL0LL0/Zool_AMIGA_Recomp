@@ -6,6 +6,7 @@
 static const zool_indirizzi_t s_aga = {
     .lista_gioco = 0xC334, .energia = 0x1E770, .vite = 0x223D4, .tempo = 0x1586, .mondo = 0x14F7, .area = 0x14F3,
     .area_finita = 0x21248, .aggancio_mondo = 0x6CAE, .aria = 0x1E49D, .parete = 0x1E4DC, .fotogramma = 0x67AC,
+    .verso_destra = 0x1E486, .dir_sx = 0x10E2, .dir_dx = 0x10E3, .salto_parete = 0xF3E0,
     .x = 0x1508, .x2 = 0x1A2E, .y = 0x150A, .y2 = 0x1A30, .brano = 0x14FC, .tabella_brani = 0x8778,
     .lista_oggetti = 0x1B8C, .buf_mostrato = 0x1A42, .buf_nascosto = 0x1A3E,
     .disegna_oggetti = 0xBA1C, .cancella_oggetti = 0xBA94, .attesa = 0x6DB0, .dopo_attesa = 0x6DB6,
@@ -18,6 +19,7 @@ static const zool_indirizzi_t s_aga = {
 static const zool_indirizzi_t s_ecs = {
     .lista_gioco = 0xC17E, .energia = 0x1EF8E, .vite = 0x22B9A, .tempo = 0x14FE, .mondo = 0x1481, .area = 0x147D,
     .area_finita = 0x21A0E, .aggancio_mondo = 0x73F4, .aria = 0x1ECC1, .parete = 0x1ED00, .fotogramma = 0x6EA0,
+    .verso_destra = 0x1ECAA, .dir_sx = 0x1C82, .dir_dx = 0x1C83, .salto_parete = 0xF9C8,
     .x = 0x1492, .x2 = 0x2124, .y = 0x1494, .y2 = 0x2126, .brano = 0x1486, .tabella_brani = 0x8AA4,
     /* il ciclo ($74EE-$78C4) aspetta a $74EE e a $7846, scambia i buffer a $7850: il quadro di mezzo (il
      * VBlank usa i valori salvati a $7556) e' quello in cui il gioco aspetta a $74EE, coi buffer gia'
@@ -33,7 +35,7 @@ static const zool_indirizzi_t s_ecs = {
 };
 static const zool_indirizzi_t s_cd32 = {
     .lista_gioco = 0x2C1A6, .energia = 0x3F3A4, .vite = 0x43560, .tempo = 0x204E4, .mondo = 0x20451, .area = 0x2044D,
-    .area_finita = 0x423D8, .aggancio_mondo = 0x25D7C, .aria = 0x3F0E1, .parete = 0x3F120, .fotogramma = 0x25B0C,
+    .area_finita = 0x423D8, .aggancio_mondo = 0x25D7C, .aria = 0x3F0E1, .parete = 0x3F120, .fotogramma = 0x25B0C, .verso_destra = 0x3F0CA,
     .x = 0x20466, .x2 = 0x209BC, .y = 0x20468, .y2 = 0x209BE, .brano = 0x20456, .tabella_brani = 0x283AA,
     .lista_oggetti = 0x20B1A, .buf_mostrato = 0x209D0, .buf_nascosto = 0x209CC,
     .disegna_oggetti = 0x2B7E4, .cancella_oggetti = 0x2B864, .attesa = 0x25F48, .dopo_attesa = 0x25F4E,
@@ -48,7 +50,7 @@ static const zool_indirizzi_t s_cd32 = {
  * del ciclo, $263EC, come nell'ECS: nel quadro di mezzo e' gia' fatto; la lista del gioco comincia dalla riga $10) */
 static const zool_indirizzi_t s_cd32us = {
     .lista_gioco = 0x2C1CE, .energia = 0x3F3E0, .vite = 0x4359C, .tempo = 0x204E4, .mondo = 0x20451, .area = 0x2044D,
-    .area_finita = 0x42414, .aggancio_mondo = 0x25D68, .aria = 0x3F11D, .parete = 0x3F15C, .fotogramma = 0x25AF8,
+    .area_finita = 0x42414, .aggancio_mondo = 0x25D68, .aria = 0x3F11D, .parete = 0x3F15C, .fotogramma = 0x25AF8, .verso_destra = 0x3F106,
     .x = 0x20466, .x2 = 0x209BC, .y = 0x20468, .y2 = 0x209BE, .brano = 0x20456, .tabella_brani = 0x283C4,
     .lista_oggetti = 0x20B1A, .buf_mostrato = 0x209D0, .buf_nascosto = 0x209CC,
     .disegna_oggetti = 0x2B81E, .cancella_oggetti = 0x2B89E, .attesa = 0x25F34, .dopo_attesa = 0x25F3A,

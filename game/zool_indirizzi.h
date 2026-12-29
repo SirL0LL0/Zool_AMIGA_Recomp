@@ -16,7 +16,10 @@ typedef struct {
     uint32_t aggancio_mondo;   /* partita nuova: dopo che il gioco ha preso il mondo di partenza */
     uint32_t aria;             /* byte: Zool in aria */
     uint32_t parete;           /* byte: $FF = attaccato a una parete */
-    uint32_t fotogramma;       /* parola: $2F/$30 parete a destra, $31/$32 a sinistra */
+    uint32_t fotogramma;       /* parola: $2F/$30 parete a destra, $32/$33 a sinistra (altri mentre spara) */
+    uint32_t verso_destra;     /* byte: non 0 = Zool guarda a destra; sulla parete, la parete e' a destra */
+    uint32_t dir_sx, dir_dx;   /* byte: la croce letta dal gioco (0 = il salto dalla parete non la usa: CD32) */
+    uint32_t salto_parete;     /* Zool attaccato, prima del controllo della direzione opposta (aggancio) */
     uint32_t x, x2, y, y2;     /* posizione nel livello: parola + parola */
     uint32_t brano;            /* parola: 0 effetti, 1-4 un brano (opzioni del titolo) */
     uint32_t tabella_brani;    /* 14 byte per brano: il nome del file del disco 1 */

@@ -45,6 +45,10 @@ addr = 0x00E58A
 kind = "game_hook"
 
 [[widescreen_site]]
+addr = 0x00F3E0
+kind = "game_hook"
+
+[[widescreen_site]]
 addr = 0x00F61E
 kind = "game_hook"
 
