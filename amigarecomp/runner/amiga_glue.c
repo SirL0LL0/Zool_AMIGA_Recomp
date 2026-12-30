@@ -695,6 +695,14 @@ static void fine_quadro(void) {
         if ((long)s_quadri >= s_quadri_max) {
         if (getenv("AMIGA_QUADRI")) zool_stampa_miss();   /* raccolta dei miss */
             chiudi_wav();
+            if (getenv("AMIGA_FOTO_MENU")) {   /* prove: il menu in gioco sopra l'ultimo quadro */
+                amiga_menu_apri();
+                SDL_Event giu = { .type = SDL_KEYDOWN };
+                giu.key.keysym.sym = SDLK_DOWN;
+                for (int i = atoi(getenv("AMIGA_FOTO_MENU")); i > 0; i--) amiga_menu_evento(&giu);
+                amiga_menu_avviso(amiga_testo("Stati: solo durante la partita", "States: only while playing"));
+                amiga_menu_disegna((uint32_t *)amiga_hw_framebuffer(), AMIGA_LARGHEZZA, amiga_hw_altezza_visibile());
+            }
             salva_bmp("quadro.bmp");
             FILE *m = fopen("memoria_fine.bin", "wb");     /* stato per confronti */
             if (m) { fwrite(g_amiga_mem, 1, g_amiga_mem_size, m); fclose(m); }
@@ -794,7 +802,7 @@ static void copia_sdl(void) {
 /* ------------------------------------------------------------ menu in gioco */
 
 static void v_schermo(char *b, size_t n) {
-    snprintf(b, n, "Schermo: %s  < >", amiga_video_gl_nome(s_imp.crt));
+    snprintf(b, n, amiga_testo("Schermo: %s  < >", "Screen: %s  < >"), amiga_video_gl_nome(s_imp.crt));
 }
 static void a_schermo(int verso) {
     s_imp.crt = (s_imp.crt + (verso < 0 ? AMIGA_SCHERMI - 1 : 1)) % AMIGA_SCHERMI;
@@ -803,7 +811,7 @@ static void a_schermo(int verso) {
     scrivi_impostazioni(&s_imp);
 }
 static int ok_schermo(void) { return s_gl; }
-static void v_campo(char *b, size_t n) { snprintf(b, n, "Campo visivo: %s  < >", amiga_video_gl_nome_campo(s_imp.campo)); }
+static void v_campo(char *b, size_t n) { snprintf(b, n, amiga_testo("Campo visivo: %s  < >", "Field of view: %s  < >"), amiga_video_gl_nome_campo(s_imp.campo)); }
 static void a_campo(int verso) {
     s_imp.campo = (s_imp.campo + (verso < 0 ? AMIGA_CAMPI - 1 : 1)) % AMIGA_CAMPI;
     g_amiga_campo = amiga_video_gl_campo(s_imp.campo);
@@ -826,8 +834,9 @@ static int monitor_largo(void) {
 static int formato_effettivo(void) { return s_imp.formato == 2 ? monitor_largo() : s_imp.formato; }
 static void v_formato(char *b, size_t n) {
     if (s_imp.formato == 2)
-        snprintf(b, n, "Formato: adattivo (%s)  < >", monitor_largo() ? "16:9" : "4:3");
-    else snprintf(b, n, "Formato: %s  < >", s_imp.formato ? "16:9 (largo)" : "4:3 (originale)");
+        snprintf(b, n, amiga_testo("Formato: adattivo (%s)  < >", "Format: adaptive (%s)  < >"), monitor_largo() ? "16:9" : "4:3");
+    else snprintf(b, n, amiga_testo("Formato: %s  < >", "Format: %s  < >"),
+                  s_imp.formato ? amiga_testo("16:9 (largo)", "16:9 (wide)") : amiga_testo("4:3 (originale)", "4:3 (original)"));
 }
 static void a_formato(int verso) {
     s_imp.formato = (s_imp.formato + (verso < 0 ? 2 : 1)) % 3;     /* 4:3 -> 16:9 -> adattivo */
@@ -837,7 +846,7 @@ static void a_formato(int verso) {
 static int ok_formato(void) { return g_amiga_formato_possibile; }
 int g_amiga_zoom = 100, g_amiga_zoom_possibile;
 static void v_zoom(char *b, size_t n) {
-    if (s_imp.zoom <= 100) snprintf(b, n, "Zoom: %s  < >", s_imp.lingua == LINGUA_INGLESE ? "off" : "no");
+    if (s_imp.zoom <= 100) snprintf(b, n, "Zoom: %s  < >", amiga_testo("no", "off"));
     else snprintf(b, n, "Zoom: %s  < >", s_imp.zoom == 125 ? "1.25x" : "1.5x");
 }
 static void a_zoom(int verso) {
@@ -851,8 +860,8 @@ static int ok_zoom(void) { return g_amiga_zoom_possibile; }
 void (*g_amiga_prima_del_disegno)(void);
 void (*g_amiga_dopo_il_disegno)(void);
 static void v_vsync(char *b, size_t n) {
-    static const char *const nomi[] = { "", "si'", "no", "adattivo" };
-    snprintf(b, n, "Vsync: %s%s  < >", nomi[s_imp.vsync], s_monitor_50 && s_imp.vsync != VSYNC_SPENTO ? " (al ritmo del monitor)" : "");
+    const char *const nomi[] = { "", amiga_testo("si'", "yes"), "no", amiga_testo("adattivo", "adaptive") };
+    snprintf(b, n, "Vsync: %s%s  < >", nomi[s_imp.vsync], s_monitor_50 && s_imp.vsync != VSYNC_SPENTO ? " (monitor)" : "");
 }
 static void a_vsync(int verso) {
     s_imp.vsync = (s_imp.vsync - 1 + (verso < 0 ? 2 : 1)) % 3 + 1;
@@ -860,7 +869,7 @@ static void a_vsync(int verso) {
     s_prossimo_quadro = 0;
     scrivi_impostazioni(&s_imp);
 }
-static void v_intero(char *b, size_t n) { snprintf(b, n, "Schermo intero: %s", s_imp.schermo_intero ? "si'" : "no"); }
+static void v_intero(char *b, size_t n) { snprintf(b, n, "%s: %s", amiga_testo("Schermo intero", "Full screen"), AMIGA_SI_NO(s_imp.schermo_intero)); }
 static void a_intero(int verso) {
     (void)verso;
     s_imp.schermo_intero = !s_imp.schermo_intero;
@@ -876,7 +885,7 @@ static int scala_massima(void) {
     return m;
 }
 static void v_finestra(char *b, size_t n) {
-    snprintf(b, n, "Finestra: x%d (%dx%d)  < >", s_scala, larghezza_finestra(s_imp.aspetto, s_scala), righe_finestra() * s_scala);
+    snprintf(b, n, amiga_testo("Finestra: x%d (%dx%d)  < >", "Window: x%d (%dx%d)  < >"), s_scala, larghezza_finestra(s_imp.aspetto, s_scala), righe_finestra() * s_scala);
 }
 static void a_finestra(int verso) {
     int m = scala_massima();
@@ -902,7 +911,7 @@ static void a_volume(int verso) {
     amiga_paula_volume(s_imp.audio ? s_imp.volume : 0);
     scrivi_impostazioni(&s_imp);
 }
-static void v_intera(char *b, size_t n) { snprintf(b, n, "Scala intera: %s", s_imp.intera ? "si'" : "no"); }
+static void v_intera(char *b, size_t n) { snprintf(b, n, "%s: %s", amiga_testo("Scala intera", "Integer scale"), AMIGA_SI_NO(s_imp.intera)); }
 static void a_intera(int verso) {
     (void)verso;
     s_imp.intera = !s_imp.intera;
@@ -911,8 +920,8 @@ static void a_intera(int verso) {
     scrivi_impostazioni(&s_imp);
 }
 static void v_pal(char *b, size_t n) {
-    static const char *const nomi[AMIGA_ASPETTI] = { "PAL (4:3)", "NTSC (4:3)", "quadrati" };
-    snprintf(b, n, "Pixel: %s  < >", nomi[s_imp.aspetto]);
+    const char *const nomi[AMIGA_ASPETTI] = { "PAL (4:3)", "NTSC (4:3)", amiga_testo("quadrati", "square") };
+    snprintf(b, n, amiga_testo("Pixel: %s  < >", "Pixels: %s  < >"), nomi[s_imp.aspetto]);
 }
 static void a_pal(int verso) {
     s_imp.aspetto = (s_imp.aspetto + (verso < 0 ? AMIGA_ASPETTI - 1 : 1)) % AMIGA_ASPETTI;
@@ -937,8 +946,8 @@ void amiga_imposta_ntsc(int ntsc) {
 }
 
 /* savestate: si fanno al prossimo punto sicuro del gioco, a menu chiuso */
-static void v_salva_stato(char *b, size_t n) { snprintf(b, n, "Salva stato (F5)  slot %d  < >", g_amiga_stato_slot); }
-static void v_carica_stato(char *b, size_t n) { snprintf(b, n, "Carica stato (F9)  slot %d  < >", g_amiga_stato_slot); }
+static void v_salva_stato(char *b, size_t n) { snprintf(b, n, amiga_testo("Salva stato (F5)  slot %d  < >", "Save state (F5)  slot %d  < >"), g_amiga_stato_slot); }
+static void v_carica_stato(char *b, size_t n) { snprintf(b, n, amiga_testo("Carica stato (F9)  slot %d  < >", "Load state (F9)  slot %d  < >"), g_amiga_stato_slot); }
 static void cambia_slot(int verso) {
     g_amiga_stato_slot += verso;
     if (g_amiga_stato_slot < 1) g_amiga_stato_slot = AMIGA_STATO_SLOT;
@@ -954,9 +963,9 @@ static void a_carica_stato(int verso) {
     amiga_stato_chiedi(AMIGA_STATO_CARICA);
     if (amiga_stato_in_attesa()) amiga_menu_chiudi();
 }
-static void v_riprendi(char *b, size_t n) { snprintf(b, n, "Torna al gioco"); }
+static void v_riprendi(char *b, size_t n) { snprintf(b, n, "%s", amiga_testo("Torna al gioco", "Back to the game")); }
 static void a_riprendi(int verso) { (void)verso; amiga_menu_chiudi(); }
-static void v_esci(char *b, size_t n) { snprintf(b, n, "Esci"); }
+static void v_esci(char *b, size_t n) { snprintf(b, n, "%s", amiga_testo("Esci", "Quit")); }
 static void a_esci(int verso) { if (verso == 0) exit(0); }
 
 static const amiga_voce_menu_t s_voci_runner[] = {
@@ -1403,6 +1412,7 @@ int main(int argc, char **argv) {
     g_amiga_salta_intro = imp.salta_intro || getenv("ZOOL_SALTA_INTRO");
     if (imp.aspetto == ASPETTO_NTSC) imp.aspetto = ASPETTO_PAL;   /* si parte PAL: amiga_imposta_ntsc la cambia */
     s_imp = imp;
+    amiga_menu_lingua(imp.lingua == LINGUA_INGLESE);
     if (getenv("AMIGA_FORMATO")) {                                   /* per le prove: 0, 1, 2 */
         int f = atoi(getenv("AMIGA_FORMATO"));
         s_imp.formato = f >= 0 && f <= 2 ? f : 1;

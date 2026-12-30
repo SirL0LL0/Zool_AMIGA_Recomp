@@ -2,7 +2,7 @@
 
 Note per Claude, iniziate il 07/12/2026. Rispondi in italiano. Nel repository solo inglese (commit, README, note delle release): commit brevi, senza prefissi.
 Repository: https://github.com/SirL0LL0/Zool_AMIGA_Recomp (pubblico), release v1.0 del 10/12/2026 (zip win64: exe, SDL2.dll, assets, README.txt).
-Ultima release: v1.5 del 29/12/2026 (zoom, cielo a 24 bit, salto da tastiera, menu; ECS finito dall'utente).
+Ultima release: v1.5.1 del 30/12/2026 (menu in gioco in italiano o inglese); v1.5 del 29/12/2026 (zoom, cielo a 24 bit, salto da tastiera, menu; ECS finito dall'utente).
 
 ## Cos'e'
 Port per ricompilazione statica di **Zool AGA** (A1200, 2 floppy: lo dicono la lista copper del gioco, con
@@ -471,3 +471,6 @@ melodie (oggetti $43 sulla mappa): ECS 2.2, pianoforte a x 1360 y 591 = 1-3-5-6 
 ucciso con lo zoom non rinasceva: vicino al bordo della mappa la vista e' ferma e la sua cella non ne usciva mai.  Ora (rinasce in zool_zoom.c) una cella
 con il nemico morto conta come uscita quando e' fuori dalla vista senza il limite dei bordi (vx - s_dx); al rientro il nemico rinasce solo se non si
 vede.  Il martello rinasce comunque dove lo ricreerebbe il gioco, anche in vista.  Prove: build/zoom/martello.sh (dal salvataggio ECS), martelli.py, m2.py.
+**Menu in gioco nella lingua del launcher (30/12)**: ogni testo del menu e dei suoi avvisi passa da amiga_testo("italiano", "inglese") (amiga_menu.h;
+amiga_menu_lingua all'avvio, da `lingua` in impostazioni.ini).  Le voci nuove vanno scritte cosi', al massimo 33 caratteri (4:3).  Il menu ora e' largo
+quanto l'immagine visibile (prima 640: bordo destro e freccia fuori vista).  Prove: AMIGA_FOTO_MENU=k = menu in quadro.bmp con la voce k piu' in basso.

@@ -96,27 +96,30 @@ void zool_trucchi_titolo(void) {
 
 /* ------------------------------------------------------------ menu in gioco */
 
-static void v_energia(char *b, size_t n) { snprintf(b, n, "Energia infinita: %s", s_energia ? "si'" : "no"); }
+static void v_energia(char *b, size_t n) { snprintf(b, n, "%s: %s", amiga_testo("Energia infinita", "Infinite energy"), AMIGA_SI_NO(s_energia)); }
 static void a_energia(int v) { (void)v; s_energia = !s_energia; scrivi(); }
-static void v_vite(char *b, size_t n) { snprintf(b, n, "Vite infinite: %s", s_vite ? "si'" : "no"); }
+static void v_vite(char *b, size_t n) { snprintf(b, n, "%s: %s", amiga_testo("Vite infinite", "Infinite lives"), AMIGA_SI_NO(s_vite)); }
 static void a_vite(int v) { (void)v; s_vite = !s_vite; scrivi(); }
-static void v_tempo(char *b, size_t n) { snprintf(b, n, "Tempo infinito: %s", s_tempo ? "si'" : "no"); }
+static void v_tempo(char *b, size_t n) { snprintf(b, n, "%s: %s", amiga_testo("Tempo infinito", "Infinite time"), AMIGA_SI_NO(s_tempo)); }
 static void a_tempo(int v) { (void)v; s_tempo = !s_tempo; scrivi(); }
-static void v_mondo(char *b, size_t n) { snprintf(b, n, "Nuova partita dal mondo: %d  < >", s_mondo + 1); }
+static void v_mondo(char *b, size_t n) { snprintf(b, n, amiga_testo("Nuova partita dal mondo: %d  < >", "New game from world: %d  < >"), s_mondo + 1); }
 static void a_mondo(int v) { s_mondo = (s_mondo + (v < 0 ? N_MONDI - 1 : 1)) % N_MONDI; scrivi(); }
-static void v_salta(char *b, size_t n) { snprintf(b, n, "Salta all'area successiva"); }
+static void v_salta(char *b, size_t n) { snprintf(b, n, "%s", amiga_testo("Salta all'area successiva", "Skip to the next area")); }
 static void a_salta(int v) { if (v == 0) { s_salta = 1; amiga_menu_chiudi(); } }
 extern int zool_in_gioco(void);
 static int ok_salta(void) { return zool_in_gioco(); }
 
 static void v_oggetti(char *b, size_t n) {
-    snprintf(b, n, "Nemici e oggetti: %s", g_zool_oggetti_50 ? "50 al secondo (fluidi)" : "25 al secondo (originale)");
+    snprintf(b, n, amiga_testo("Nemici: %s", "Enemies: %s"),
+             g_zool_oggetti_50 ? amiga_testo("50 al secondo (fluidi)", "50 per second (smooth)")
+                               : amiga_testo("25 al secondo (originale)", "25 per second (original)"));
 }
 static void a_oggetti(int v) { (void)v; g_zool_oggetti_50 = !g_zool_oggetti_50; scrivi(); }
 
 static int ok_oggetti(void) { return zool_ind()->lista_oggetti != 0; }
 
-static void v_cielo(char *b, size_t n) { snprintf(b, n, "Cielo: %s", g_zool_cielo ? "sfumato a 24 bit" : "originale"); }
+static void v_cielo(char *b, size_t n) { snprintf(b, n, amiga_testo("Cielo: %s", "Sky: %s"),
+             g_zool_cielo ? amiga_testo("sfumato a 24 bit", "24-bit gradient") : amiga_testo("originale", "original")); }
 static void a_cielo(int v) { (void)v; g_zool_cielo = !g_zool_cielo; scrivi(); }
 
 static const amiga_voce_menu_t s_voci[] = {

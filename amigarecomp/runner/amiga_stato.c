@@ -77,14 +77,15 @@ static void salva(void) {
     int ok = f && fwrite(&t, sizeof t, 1, f) == 1 && fwrite(s.p, 1, s.n, f) == s.n;
     if (f && fclose(f) != 0) ok = 0;
     free(s.p);
-    avviso(ok ? "Stato %d salvato" : "Stato %d: non riesco a scriverlo", g_amiga_stato_slot);
+    avviso(ok ? amiga_testo("Stato %d salvato", "State %d saved")
+              : amiga_testo("Stato %d: non riesco a scriverlo", "State %d: cannot write the file"), g_amiga_stato_slot);
 }
 
 static void carica(void) {
     char nome[32];
     nome_file(nome, sizeof nome);
     FILE *f = fopen(nome, "rb");
-    if (!f) { avviso("Stato %d: vuoto", g_amiga_stato_slot); return; }
+    if (!f) { avviso(amiga_testo("Stato %d: vuoto", "State %d: empty"), g_amiga_stato_slot); return; }
     testa_t t;
     amiga_stato_t s = { 0 };
     int ok = fread(&t, sizeof t, 1, f) == 1 && !memcmp(t.firma, FIRMA, 8) && t.versione == VERSIONE &&
@@ -102,18 +103,18 @@ static void carica(void) {
         ok = !prova.errore && prova.n == t.dati;
         free(prova.p);
     }
-    if (!ok) { free(s.p); avviso("Stato %d: file di un'altra versione", g_amiga_stato_slot); return; }
-    if (t.a7 != g_cpu.A[7]) { free(s.p); avviso("Stato %d: non si carica in questo punto", g_amiga_stato_slot); return; }
+    if (!ok) { free(s.p); avviso(amiga_testo("Stato %d: di un'altra versione", "State %d: file of another version"), g_amiga_stato_slot); return; }
+    if (t.a7 != g_cpu.A[7]) { free(s.p); avviso(amiga_testo("Stato %d: qui non si carica", "State %d: cannot be loaded here"), g_amiga_stato_slot); return; }
     s.carica = 1;
     tutto(&s);
     free(s.p);
     if (g_amiga_stato_caricato) g_amiga_stato_caricato();
-    avviso("Stato %d caricato", g_amiga_stato_slot);
+    avviso(amiga_testo("Stato %d caricato", "State %d loaded"), g_amiga_stato_slot);
 }
 
 void amiga_stato_chiedi(int cosa) {
     if (g_amiga_stato_possibile && !g_amiga_stato_possibile()) {
-        amiga_menu_avviso("Stati: solo durante la partita");
+        amiga_menu_avviso(amiga_testo("Stati: solo durante la partita", "States: only while playing"));
         return;
     }
     s_richiesta = cosa;

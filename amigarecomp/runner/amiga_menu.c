@@ -21,6 +21,10 @@ static int s_n;
 static int s_aperto, s_scelta, s_mouse_y;
 static char s_avviso[64];
 static uint32_t s_avviso_fino;
+static int s_inglese;
+
+void amiga_menu_lingua(int inglese) { s_inglese = inglese; }
+const char *amiga_testo(const char *italiano, const char *inglese) { return s_inglese ? inglese : italiano; }
 
 void amiga_menu_registra(int gruppo, const amiga_voce_menu_t *voci, int n) {
     for (int i = 0; i < n && s_n < MAX_VOCI; i++) {
@@ -130,6 +134,8 @@ void amiga_menu_disegna(uint32_t *q, int L, int A) {
     const uint32_t bianco = 0xFFFFFFFFu, grigio = 0xFF707888u, arancio = 0xFFFF8800u,
                    blu = 0xFF0055AAu, giallo = 0xFFFFDD55u;
     const int riga = FONT_DEBUG_A + 1;
+    int vis = amiga_hw_larghezza_visibile();                       /* L is the length of a line in memory */
+    if (vis > L) vis = L;
     /* posizione di ogni voce nella lista (i gruppi separati da mezza riga) */
     static int pos[64];
     int lista = 0;
@@ -151,12 +157,13 @@ void amiga_menu_disegna(uint32_t *q, int L, int A) {
         if (scorri > lista - spazio) scorri = lista - spazio;
         if (scorri < 0) scorri = 0;
     }
-    rettangolo(q, L, A, 0, 0, L, A, 0, 1);                          /* il gioco in penombra */
-    rettangolo(q, L, A, 16, y0, L - 16, y0 + h, blu, 0);            /* colori del Workbench 1.3 */
-    rettangolo(q, L, A, 16, y0, L - 16, y0 + riga + 2, arancio, 0);
+    rettangolo(q, L, A, 0, 0, vis, A, 0, 1);                          /* il gioco in penombra */
+    rettangolo(q, L, A, 16, y0, vis - 16, y0 + h, blu, 0);            /* colori del Workbench 1.3 */
+    rettangolo(q, L, A, 16, y0, vis - 16, y0 + riga + 2, arancio, 0);
     {   /* il nome del gioco (GameSpec), in maiuscolo come il resto del font */
         char titolo[64];
-        snprintf(titolo, sizeof titolo, "%s - PAUSA", g_game_spec.display_name ? g_game_spec.display_name : "AMIGA");
+        snprintf(titolo, sizeof titolo, "%s - %s", g_game_spec.display_name ? g_game_spec.display_name : "AMIGA",
+                 amiga_testo("PAUSA", "PAUSED"));
         for (char *c = titolo; *c; c++) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 32);
         testo(q, L, A, 24, y0 + 2, bianco, titolo);
     }
@@ -167,11 +174,11 @@ void amiga_menu_disegna(uint32_t *q, int L, int A) {
         char t[64] = "";
         s_voci[i]->etichetta(t, sizeof t);
         int on = attiva(i);
-        if (i == s_scelta && on) rettangolo(q, L, A, 20, y - 1, L - 20, y + riga - 1, 0xFF002244u, 0);
+        if (i == s_scelta && on) rettangolo(q, L, A, 20, y - 1, vis - 20, y + riga - 1, 0xFF002244u, 0);
         testo(q, L, A, 28, y, !s_voci[i]->azione ? giallo : on ? (i == s_scelta ? arancio : bianco) : grigio, t);
     }
-    if (scorri > 0) testo(q, L, A, L - 32, alto, giallo, "^");      /* altre voci sopra / sotto */
-    if (scorri < lista - spazio) testo(q, L, A, L - 32, basso - riga, giallo, "v");
+    if (scorri > 0) testo(q, L, A, vis - 32, alto, giallo, "^");      /* altre voci sopra / sotto */
+    if (scorri < lista - spazio) testo(q, L, A, vis - 32, basso - riga, giallo, "v");
     if (s_avviso[0] && SDL_GetTicks() < s_avviso_fino)
         testo(q, L, A, 28, basso + 4, giallo, s_avviso);
 }

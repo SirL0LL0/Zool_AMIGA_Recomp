@@ -34,6 +34,7 @@
  * renderer SDL normale.
  */
 #include "amiga_video_gl.h"
+#include "amiga_menu.h"
 #include "amiga_hw.h"
 #include <SDL_opengl.h>
 #include <stdio.h>
@@ -97,9 +98,9 @@ double amiga_video_gl_par(int aspetto) {
 }
 
 const char *amiga_video_gl_nome(int modo) {
-    static const char *const nomi[AMIGA_SCHERMI] = { "nitido", "Commodore 1084S", "CRT Easymode",
-                                                     "Scanline", "pixel morbidi", "xBR", "AMD FSR 1",
-                                                     "3D a risoluzione piena" };
+    const char *const nomi[AMIGA_SCHERMI] = { amiga_testo("nitido", "sharp"), "Commodore 1084S", "CRT Easymode",
+                                                     amiga_testo("Scanline", "Scanlines"), amiga_testo("pixel morbidi", "smooth pixels"), "xBR", "AMD FSR 1",
+                                                     amiga_testo("3D a risoluzione piena", "full resolution 3D") };
     return modo >= 0 && modo < AMIGA_SCHERMI ? nomi[modo] : nomi[0];
 }
 

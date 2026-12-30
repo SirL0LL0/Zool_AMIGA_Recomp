@@ -23,6 +23,11 @@ void amiga_menu_registra(int gruppo, const amiga_voce_menu_t *voci, int n);
 int  amiga_menu_aperto(void);
 void amiga_menu_apri(void);
 void amiga_menu_chiudi(void);
+/* the menu follows the language chosen in the launcher (Italian or English): amiga_menu_lingua when the game
+ * starts, then every text of the menu and its notices goes through amiga_testo */
+void amiga_menu_lingua(int inglese);
+const char *amiga_testo(const char *italiano, const char *inglese);
+#define AMIGA_SI_NO(v) ((v) ? amiga_testo("si'", "yes") : "no")
 /* una riga di stato in fondo, per qualche secondo */
 void amiga_menu_avviso(const char *testo);
 /* l'avviso anche a menu chiuso (sopra il quadro del gioco) */
