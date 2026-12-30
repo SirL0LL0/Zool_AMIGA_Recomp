@@ -16,6 +16,14 @@ One executable runs five releases of the game (ECS, AGA and CD32), recognised fr
 **No game files are included.** You need your own copy of the game (see [Supported versions](#supported-versions)).
 Download the latest build from [Releases](https://github.com/SirL0LL0/Zool_AMIGA_Recomp/releases).
 
+## Zoom out
+
+The same moment of the game in 16:9 without zoom, at 1.25x and at 1.5x (in-game menu, **Zoom**). Click a picture to enlarge it.
+
+| No zoom | 1.25x | 1.5x |
+|:---:|:---:|:---:|
+| ![16:9 without zoom](documentazione/zoom_1x.png) | ![Zoom out 1.25x](documentazione/zoom_1.25x.png) | ![Zoom out 1.5x](documentazione/zoom_1.5x.png) |
+
 ## Supported versions
 
 The launcher and the executable recognise the files by their CRC32. Only these dumps are supported. In the
