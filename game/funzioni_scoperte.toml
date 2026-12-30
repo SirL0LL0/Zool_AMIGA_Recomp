@@ -57,4 +57,6 @@ extra = [
   0x0188DC,  # ritorno $0188CE, quadro 4379
   0x0189D0,  # ritorno $0189C2, quadro 4245
   0x017DBA,  # ritorno $007162, quadro 4047
+  0x01597C,  # ritorno $007162, quadro 5139
+  0x014FFA,  # ritorno $007162, quadro 5287
 ]

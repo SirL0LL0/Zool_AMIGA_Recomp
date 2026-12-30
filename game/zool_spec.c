@@ -466,9 +466,11 @@ static void scrivi_tabella(int largo) {
 }
 
 static void stato_caricato(void);
+static int stato_possibile(void);
 static void controlla_tabella(void) {
     g_amiga_zoom_possibile = 1;
     g_amiga_stato_caricato = stato_caricato;              /* tutte le versioni passano di qui all'avvio */
+    g_amiga_stato_possibile = stato_possibile;
     const largo_t *T = LG()->largo;
     for (int i = 0; i < LG()->n_largo; i++) {
         uint32_t v = T[i].n == 4 ? m68k_read32(T[i].a) : m68k_read16(T[i].a);
@@ -904,7 +906,7 @@ static void dopo_il_disegno(void) {
 /* per game/zool_cd32.c: gli agganci degli oggetti a 50 (attesa del VBlank, scambio, inizio del disegno) */
 void zool_oggetti_aggancio(int quale) {
     if (quale == 0) {                                     /* il ciclo aspetta: anche il punto dei savestate */
-        if (amiga_stato_in_attesa()) {
+        if (amiga_stato_in_attesa() && lista_del_gioco()) {   /* not in the first turn of a level: see stato_caricato */
             amiga_stato_esegui();
             /* ZOOL_STATO_INTERPRETA=1 (prove): dopo il caricamento tutto con Musashi da qui, per vedere se una
              * differenza e' del C tradotto */
@@ -1095,7 +1097,7 @@ static int prima_istruzione(uint32_t pc) {
     case 0x00F61Eu: zool_salto_a_terra(); return 0;      /* salto da terra: non ripartire atterrando */
     case 0x00F3E0u: zool_salto_dalla_parete(); return 0;
     case 0x006DB0u:                                      /* il giro dopo e' pronto (oggetti a 50) */
-        if (amiga_stato_in_attesa()) amiga_stato_esegui();   /* savestate: qui lo stack del C e' sempre uguale */
+        if (amiga_stato_in_attesa() && lista_del_gioco()) amiga_stato_esegui();   /* savestate: qui lo stack del C e' sempre uguale */
         s_aspetta_scambio = 1;
         return 0;
     case 0x006DB6u: s_aspetta_scambio = 0; zool_zoom_scambio(); zool_zoom_nascite(); return 0;     /* lo scambio dei buffer */
@@ -1137,16 +1139,29 @@ static void stato_gioco(amiga_stato_t *st) {
     s_brano = 0;
     if (brano) avvia_brano(brano);
 }
-static int stato_possibile(void) { return zool_in_gioco(); }
+static int stato_possibile(void) { return zool_in_gioco() || lista_del_gioco(); }     /* CD32: also paused */
 /* dopo il caricamento di uno stato (tutte le versioni): le costanti del formato in uso, anche quelle aggiunte alla
  * tabella del 16:9 dopo che lo stato e' stato salvato (la finestra della piattaforma che sale e scende) */
 static void stato_caricato(void) {
     zool_zoom_azzera();
     if (zool_cd32()) { void zool_cd32_stato_caricato(void); zool_cd32_stato_caricato(); }
     if (!g_amiga_formato_possibile) return;
-    int gioco = lista_del_gioco();                      /* fuori dalla schermata di gioco (bonus, pausa...) sempre stretta */
-    if (!gioco) s_in_gioco = 0;
-    scrivi_tabella(gioco && s_tabella);
+    /* The format of the picture in the saved memory is the one its constants say (ECS and CD32 do not save our
+     * variables): with another format in use the picture changes at the next drawing (cambia_formato_in_gioco).
+     * Up to v1.5.1 a state could be made in the first turn of a level, wide but with the game's list not shown yet. */
+    const largo_t *T = LG()->largo;
+    int i = 0;
+    while (i < LG()->n_largo - 1 && T[i].largo == T[i].stretto) i++;
+    int largo = (T[i].n == 4 ? m68k_read32(T[i].a) : m68k_read16(T[i].a)) == T[i].largo;
+    int gioco = lista_del_gioco();
+    s_in_gioco = gioco || largo;
+    s_attesa_gioco = largo && !gioco;
+    s_tabella = largo;
+    if (s_in_gioco) {
+        s_formato = largo;
+        g_amiga_largo = largo ? LARGO_PX : 0;
+    }
+    scrivi_tabella(largo);
 }
 
 /* ------------------------------------------------------------ codice non tradotto */

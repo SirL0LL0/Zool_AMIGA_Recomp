@@ -2,7 +2,7 @@
 
 Note per Claude, iniziate il 07/12/2026. Rispondi in italiano. Nel repository solo inglese (commit, README, note delle release): commit brevi, senza prefissi.
 Repository: https://github.com/SirL0LL0/Zool_AMIGA_Recomp (pubblico), release v1.0 del 10/12/2026 (zip win64: exe, SDL2.dll, assets, README.txt).
-Ultima release: v1.5.1 del 30/12/2026 (menu in gioco in italiano o inglese); v1.5 del 29/12/2026 (zoom, cielo a 24 bit, salto da tastiera, menu; ECS finito dall'utente).
+Ultima release: v1.5.2 del 30/12/2026 (savestate chiesti fuori dalla partita); v1.5.1 del 30/12/2026 (menu in gioco in italiano o inglese); v1.5 del 29/12/2026 (zoom, cielo a 24 bit, salto da tastiera, menu; ECS finito dall'utente).
 
 ## Cos'e'
 Port per ricompilazione statica di **Zool AGA** (A1200, 2 floppy: lo dicono la lista copper del gioco, con
@@ -474,3 +474,8 @@ vede.  Il martello rinasce comunque dove lo ricreerebbe il gioco, anche in vista
 **Menu in gioco nella lingua del launcher (30/12)**: ogni testo del menu e dei suoi avvisi passa da amiga_testo("italiano", "inglese") (amiga_menu.h;
 amiga_menu_lingua all'avvio, da `lingua` in impostazioni.ini).  Le voci nuove vanno scritte cosi', al massimo 33 caratteri (4:3).  Il menu ora e' largo
 quanto l'immagine visibile (prima 640: bordo destro e freccia fuori vista).  Prove: AMIGA_FOTO_MENU=k = menu in quadro.bmp con la voce k piu' in basso.
+**Savestate chiesto fuori dalla partita (30/12)**: in ECS e CD32 g_amiga_stato_possibile non era impostata: la richiesta dal titolo restava in attesa e si
+eseguiva al primo giro del livello, con la memoria gia' larga ma COP1LC non ancora sulla lista del gioco; al caricamento stato_caricato rimetteva la
+tabella stretta = grafica corrotta in 16:9.  Ora: richiesta rifiutata fuori dal gioco, si esegue solo con la lista del gioco, e stato_caricato prende il
+formato dalle costanti nella memoria caricata (si riparano anche gli stati fatti cosi', e si passa da 4:3 a 16:9 e viceversa).  Prove: build/zoom/stati.py.
+Limite noto dello zoom: sotto i pavimenti si puo' vedere il vuoto (ECS 1.1 a 1.5x: 11 righe di cielo in fondo, il pavimento finisce a y 848).
